@@ -13,7 +13,7 @@ Etalon**.
 - **Anvil** does not take that path and is not a QualiaDB crate. Folding it
   in would grow the monolith Etalon was extracted to avoid.
 - **Anvil** publishes hardware *facts*: `.q42` SuperBlock ontology, GPU/NPU
-  adapter truth, Naga/WGSL specialization hints, memory/DMA routes, and
+  adapter truth, Prism/WGSL specialization hints, memory/DMA routes, and
   tiered identifier *slots* (TPM quote hash, GPU `deviceUUID`, NVMe EUI-64,
   timing fingerprint). QualiaDB decides Sanctuary / vault policy over those
   facts. Etalon binds shaders, `deviceUUID`, and zero-copy vs PCIe from them.
@@ -24,7 +24,7 @@ Etalon**.
 ## Crates
 
 - `anvil-core` — `#![no_std]`, zero external runtime dependencies
-- `anvil-gpu` — adapter report + Naga/WGSL specialization hints for Etalon
+- `anvil-gpu` — adapter report + Prism/WGSL specialization hints for Etalon
 - `anvil-npu` — graph-slot handles for NPU / WebNN
 - `anvil-wasm` — browser bootstrap types (relaxed-simd, WebGPU, WebNN)
 - `tools/anvil-scraper` — compiles `schemas/hardware_ontology.yaml` into `assets/anvil_ontology.q42`; `probe` writes a live [`NodeProfile64`](docs/NODE-PROFILE.md) (`assets/anvil_node_profile.np64`)

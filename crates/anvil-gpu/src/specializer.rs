@@ -1,7 +1,7 @@
-//! Naga/WGSL override constants derived from the ontology.
+//! Prism/WGSL override constants derived from the ontology.
 //!
-//! Etalon mutates `naga::Module` pipeline-overridable constants with these
-//! values before `create_compute_pipeline`. No naga crate dependency yet.
+//! Etalon mutates `prism::Module` pipeline-overridable constants with these
+//! values before `create_compute_pipeline`. No prism crate dependency yet.
 
 use anvil_core::{lookup, MemoryRoute, CAP_HW_RAY_TRACING, CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A};
 

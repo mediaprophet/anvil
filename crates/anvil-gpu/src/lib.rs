@@ -1,7 +1,7 @@
 //! Etalon GPU handshake.
 //!
-//! Anvil-gpu does not pull wgpu/naga yet. It turns PCI ids + `deviceUUID`
-//! into workgroup / SIMD / memory-route hints Etalon injects into Naga IR.
+//! Anvil-gpu does not pull wgpu/prism yet. It turns PCI ids + `deviceUUID`
+//! into workgroup / SIMD / memory-route hints Etalon injects into Prism IR.
 //! QualiaDB does not route shaders through this crate.
 
 #![forbid(unsafe_op_in_unsafe_fn)]

@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Etalon GPU handshake: adapter report, deviceUUID slots, Naga/WGSL specialization hints"
+description = "Etalon GPU handshake: adapter report, deviceUUID slots, Prism/WGSL specialization hints"
 
 [features]
 default = ["std"]
