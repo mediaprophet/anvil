@@ -10,4 +10,7 @@ pub mod adapter_probe;
 pub mod specializer;
 
 pub use adapter_probe::{bind_gpu_into_profile, etalon_bind_gpu, AdapterReport};
-pub use specializer::{hints_for_pci, SpecializerHints};
+pub use specializer::{
+    hints_for_pci, AnvilHwProfile, AnvilPipelineOverrides, AssuranceClass, ColabWorkerProfile,
+    EmfSinkOverride, FidelityTier, SpecializerHints,
+};

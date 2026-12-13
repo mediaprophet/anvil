@@ -1,9 +1,125 @@
-//! Prism/WGSL override constants derived from the ontology.
+//! Prism/WGSL override constants derived from the Anvil hardware ontology.
 //!
 //! Etalon mutates `prism::Module` pipeline-overridable constants with these
-//! values before `create_compute_pipeline`. No prism crate dependency yet.
+//! values before pipeline creation (or lowers them via `process_overrides` for
+//! WebGL2 `GLSL ES 3.00`). Zero `wgpu`/`prism` crate dependency.
 
 use anvil_core::{lookup, MemoryRoute, CAP_HW_RAY_TRACING, CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A};
+
+/// Canonical Anvil hardware specialization tiers (`H0`..`H5`).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AnvilHwProfile {
+    /// Browser WASM + Mobile/Desktop WebGL2 (`GLSL ES 3.00`, `<= 14` TU, `<= 16 KiB` UBO).
+    H0WasmWebGl2 = 0,
+    /// Mobile / Tablet WebGPU (tile-based deferred rasterizer, `<= 31` raymarch steps).
+    H1MobileWebGpu = 1,
+    /// Integrated / Unified-Memory Desktop GPU (`Xe-LP`, Apple M-series, AMD APU).
+    H2DesktopIgpu = 2,
+    /// Mainstream Discrete Desktop GPU (`PCIe DMA`, `dp4a`, hardware `RAY_QUERY` optional).
+    H3DesktopDgpu = 3,
+    /// Workstation / Colab `Profile A1` (`NVIDIA L4` 24 GB, cooperative matrices + `RAY_QUERY`).
+    H4WorkstationCoop = 4,
+    /// Exhibition Cinema / Colab `Profile A2` (`A100`/`H100` 80 GB, multi-view / full Stokes `.emf`).
+    H5ExhibitionCinema = 5,
+}
+
+impl AnvilHwProfile {
+    pub const fn default_fidelity_tier(self) -> FidelityTier {
+        match self {
+            Self::H0WasmWebGl2 => FidelityTier::F1MobileInteractive,
+            Self::H1MobileWebGpu => FidelityTier::F2BalancedRealtime,
+            Self::H2DesktopIgpu => FidelityTier::F2BalancedRealtime,
+            Self::H3DesktopDgpu => FidelityTier::F3Production16,
+            Self::H4WorkstationCoop => FidelityTier::F4BroadcastHdr,
+            Self::H5ExhibitionCinema => FidelityTier::F5CinemaReference,
+        }
+    }
+
+    pub const fn default_max_volumetric_steps(self) -> u32 {
+        match self {
+            Self::H0WasmWebGl2 => 24,
+            Self::H1MobileWebGpu => 31,
+            Self::H2DesktopIgpu => 48,
+            Self::H3DesktopDgpu => 64,
+            Self::H4WorkstationCoop => 96,
+            Self::H5ExhibitionCinema => 128,
+        }
+    }
+
+    pub const fn default_workgroup_size_x(self) -> u16 {
+        match self {
+            Self::H0WasmWebGl2 | Self::H1MobileWebGpu | Self::H2DesktopIgpu => 64,
+            Self::H3DesktopDgpu => 128,
+            Self::H4WorkstationCoop | Self::H5ExhibitionCinema => 256,
+        }
+    }
+}
+
+/// Visual & physical fidelity tier (`F0`..`F5`).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FidelityTier {
+    F0WireframeCompat = 0,
+    F1MobileInteractive = 1,
+    F2BalancedRealtime = 2,
+    F3Production16 = 3,
+    F4BroadcastHdr = 4,
+    F5CinemaReference = 5,
+}
+
+/// Mathematical, biophysical, and evidentiary assurance class (`A0`..`A4`).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AssuranceClass {
+    /// Interactive artistic preview without formal provenance constraints.
+    A0PreviewUnverified = 0,
+    /// Frame-deterministic real-time simulation.
+    A1RealtimeDeterministic = 1,
+    /// Schema 134 multi-band `.emf` biophysical admission (blocks `VIS_ONLY` false-color leaks).
+    A2Schema134Biophysical = 2,
+    /// Clinical / medical LPS or duty-of-care (`< 3.0 Hz` Harding) fiduciary assurance.
+    A3FiduciaryClinical = 3,
+    /// Cross-vendor bit-exact Kulisch superaccumulator (`SEN-14`) evidentiary assurance.
+    A4EvidentiaryKulisch = 4,
+}
+
+/// `.emf` 3-tier output boundary-collapse sink selector (`EMF_OUTPUT_SINK_MODE`).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EmfSinkOverride {
+    /// `Sink 0`: 3-channel tristimulus (`Rgba16Float` / `RGBM8`) display/cinema output.
+    Sink0TristimulusDisplayHdr = 0,
+    /// `Sink 1`: `[UV, PAR, NIR, Thermal_LWIR]` scalar `W/m^2` ecological/physics agent integrals.
+    Sink1EcologicalBandIntegrals = 1,
+    /// `Sink 2`: Opt-in offline scientific N-band `.emf` cube export (blocked on `H0`).
+    Sink2OfflineHyperspectralCube = 2,
+}
+
+/// Synth Colab Wave `v3.0` remote burst hardware worker profiles.
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ColabWorkerProfile {
+    /// `Profile A1`: NVIDIA `L4` (24 GB VRAM) — Story video I2V/FLF2V, 3D synth, Previs path-trace.
+    ProfileA1L4Video = 0,
+    /// `Profile A2`: NVIDIA `A100` / `H100` (80 GB VRAM) — Multi-shot cinema master & Deep EXR.
+    ProfileA2A100H100Master = 1,
+    /// `Profile B`: High-RAM CPU (`>= 50 GB`) — Large `.q42` ontology & document ingestion.
+    ProfileBHighRamQ42 = 2,
+    /// `Profile C`: TPU `v5e` / `v6e` — JAX/Flax scientific batch simulation.
+    ProfileCTpuJax = 3,
+}
+
+impl ColabWorkerProfile {
+    pub const fn to_hw_profile(self) -> AnvilHwProfile {
+        match self {
+            Self::ProfileA1L4Video => AnvilHwProfile::H4WorkstationCoop,
+            Self::ProfileA2A100H100Master => AnvilHwProfile::H5ExhibitionCinema,
+            Self::ProfileBHighRamQ42 => AnvilHwProfile::H3DesktopDgpu,
+            Self::ProfileCTpuJax => AnvilHwProfile::H4WorkstationCoop,
+        }
+    }
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct SpecializerHints {
@@ -63,6 +179,192 @@ pub fn hints_for_pci(vendor_id: u16, device_id: u16) -> SpecializerHints {
     }
 }
 
+/// Complete 18-constant `etalon::anvil::overrides` specialization vector.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AnvilPipelineOverrides {
+    pub anvil_hw_profile: AnvilHwProfile,
+    pub fidelity_tier: FidelityTier,
+    pub assurance_class: AssuranceClass,
+    pub workgroup_size_x: u16,
+    pub workgroup_size_y: u16,
+    pub simd_subgroup_width: u16,
+    pub use_dp4a: bool,
+    pub use_coop_matrix: bool,
+    pub use_hw_rt: bool,
+    pub enable_spectral_stokes_emf: bool,
+    pub enable_kulisch_determinism: bool,
+    pub sanctuary_vis_only_gate: bool,
+    pub max_volumetric_steps: u32,
+    pub render_lens_mode: u32,
+    pub color_output_encoding: u32,
+    pub emf_output_sink_mode: EmfSinkOverride,
+}
+
+impl AnvilPipelineOverrides {
+    /// Construct pipeline specialization constants from PCI vendor/device IDs and assurance policy.
+    pub fn from_pci(
+        vendor_id: u16,
+        device_id: u16,
+        assurance: AssuranceClass,
+        sink: EmfSinkOverride,
+    ) -> Self {
+        let hints = hints_for_pci(vendor_id, device_id);
+        let profile = match (hints.memory_route, hints.use_coop_matrix, hints.use_hw_rt) {
+            (MemoryRoute::UnifiedZeroCopyHost, _, false) => AnvilHwProfile::H2DesktopIgpu,
+            (_, true, true) if hints.workgroup_size >= 256 => AnvilHwProfile::H4WorkstationCoop,
+            (MemoryRoute::DiscretePcieDma, _, _) => AnvilHwProfile::H3DesktopDgpu,
+            _ => AnvilHwProfile::H2DesktopIgpu,
+        };
+        let kulisch = matches!(
+            assurance,
+            AssuranceClass::A3FiduciaryClinical | AssuranceClass::A4EvidentiaryKulisch
+        );
+        Self {
+            anvil_hw_profile: profile,
+            fidelity_tier: profile.default_fidelity_tier(),
+            assurance_class: assurance,
+            workgroup_size_x: hints.workgroup_size.max(64),
+            workgroup_size_y: 1,
+            simd_subgroup_width: hints.simd_width.max(8),
+            use_dp4a: hints.use_dp4a,
+            use_coop_matrix: hints.use_coop_matrix,
+            use_hw_rt: hints.use_hw_rt,
+            enable_spectral_stokes_emf: profile >= AnvilHwProfile::H3DesktopDgpu,
+            enable_kulisch_determinism: kulisch,
+            sanctuary_vis_only_gate: true,
+            max_volumetric_steps: profile.default_max_volumetric_steps(),
+            render_lens_mode: 0,
+            color_output_encoding: 0,
+            emf_output_sink_mode: sink,
+        }
+    }
+
+    /// Construct `Anvil H0` specialization constants for Mobile/Browser WebGL2 (`GLSL ES 3.00`).
+    pub const fn for_mobile_webgl2_h0(
+        ext_color_buffer_half_float: bool,
+        requested_sink: EmfSinkOverride,
+    ) -> Self {
+        // Never emit dense multi-band Sink 2 scientific VRAM dumps on H0 mobile phones.
+        let safe_sink = match requested_sink {
+            EmfSinkOverride::Sink2OfflineHyperspectralCube => {
+                EmfSinkOverride::Sink0TristimulusDisplayHdr
+            }
+            other => other,
+        };
+        Self {
+            anvil_hw_profile: AnvilHwProfile::H0WasmWebGl2,
+            fidelity_tier: FidelityTier::F1MobileInteractive,
+            assurance_class: AssuranceClass::A2Schema134Biophysical,
+            workgroup_size_x: 64,
+            workgroup_size_y: 1,
+            simd_subgroup_width: 16,
+            use_dp4a: false,
+            use_coop_matrix: false,
+            use_hw_rt: false,
+            enable_spectral_stokes_emf: false,
+            enable_kulisch_determinism: false,
+            sanctuary_vis_only_gate: true,
+            max_volumetric_steps: 24,
+            render_lens_mode: 0,
+            color_output_encoding: if ext_color_buffer_half_float { 0 } else { 2 },
+            emf_output_sink_mode: safe_sink,
+        }
+    }
+
+    /// Construct specialization constants for a Colab Wave `v3.0` remote burst worker.
+    pub const fn for_colab_worker(
+        worker: ColabWorkerProfile,
+        assurance: AssuranceClass,
+        sink: EmfSinkOverride,
+    ) -> Self {
+        let profile = worker.to_hw_profile();
+        let has_rt_coop = matches!(
+            worker,
+            ColabWorkerProfile::ProfileA1L4Video | ColabWorkerProfile::ProfileA2A100H100Master
+        );
+        let kulisch = matches!(
+            assurance,
+            AssuranceClass::A3FiduciaryClinical | AssuranceClass::A4EvidentiaryKulisch
+        );
+        Self {
+            anvil_hw_profile: profile,
+            fidelity_tier: profile.default_fidelity_tier(),
+            assurance_class: assurance,
+            workgroup_size_x: profile.default_workgroup_size_x(),
+            workgroup_size_y: 1,
+            simd_subgroup_width: 32,
+            use_dp4a: true,
+            use_coop_matrix: has_rt_coop,
+            use_hw_rt: has_rt_coop,
+            enable_spectral_stokes_emf: true,
+            enable_kulisch_determinism: kulisch,
+            sanctuary_vis_only_gate: true,
+            max_volumetric_steps: profile.default_max_volumetric_steps(),
+            render_lens_mode: 0,
+            color_output_encoding: 0,
+            emf_output_sink_mode: sink,
+        }
+    }
+
+    /// Zero-heap fixed array of `(override_name, f64)` pairs directly consumable by `prism::back::PipelineConstants`.
+    pub const fn key_value_pairs(self) -> [(&'static str, f64); 18] {
+        const fn bool_f64(flag: bool) -> f64 {
+            if flag { 1.0 } else { 0.0 }
+        }
+        [
+            ("ANVIL_HW_PROFILE", self.anvil_hw_profile as u8 as f64),
+            ("FIDELITY_TIER", self.fidelity_tier as u8 as f64),
+            ("ASSURANCE_CLASS", self.assurance_class as u8 as f64),
+            ("WORKGROUP_SIZE", self.workgroup_size_x as f64),
+            ("WORKGROUP_SIZE_X", self.workgroup_size_x as f64),
+            ("WORKGROUP_SIZE_Y", self.workgroup_size_y as f64),
+            ("SIMD_WIDTH", self.simd_subgroup_width as f64),
+            ("SIMD_SUBGROUP_WIDTH", self.simd_subgroup_width as f64),
+            ("USE_DP4A", bool_f64(self.use_dp4a)),
+            ("USE_COOP_MATRIX", bool_f64(self.use_coop_matrix)),
+            ("USE_HW_RT", bool_f64(self.use_hw_rt)),
+            ("ENABLE_SPECTRAL_STOKES_EMF", bool_f64(self.enable_spectral_stokes_emf)),
+            ("ENABLE_KULISCH_DETERMINISM", bool_f64(self.enable_kulisch_determinism)),
+            ("SANCTUARY_VIS_ONLY_GATE", bool_f64(self.sanctuary_vis_only_gate)),
+            ("MAX_VOLUMETRIC_STEPS", self.max_volumetric_steps as f64),
+            ("RENDER_LENS_MODE", self.render_lens_mode as f64),
+            ("COLOR_OUTPUT_ENCODING", self.color_output_encoding as f64),
+            ("EMF_OUTPUT_SINK_MODE", self.emf_output_sink_mode as u8 as f64),
+        ]
+    }
+
+    /// Format as a complete `etalon::anvil::overrides` WESL/WGSL block.
+    pub fn wesl_overrides_block(self) -> impl core::fmt::Display {
+        WeslAnvilOverridesDisplay(self)
+    }
+}
+
+struct WeslAnvilOverridesDisplay(AnvilPipelineOverrides);
+
+impl core::fmt::Display for WeslAnvilOverridesDisplay {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let o = self.0;
+        writeln!(f, "override ANVIL_HW_PROFILE: u32 = {}u;", o.anvil_hw_profile as u8)?;
+        writeln!(f, "override FIDELITY_TIER: u32 = {}u;", o.fidelity_tier as u8)?;
+        writeln!(f, "override ASSURANCE_CLASS: u32 = {}u;", o.assurance_class as u8)?;
+        writeln!(f, "override WORKGROUP_SIZE: u32 = {}u;", o.workgroup_size_x)?;
+        writeln!(f, "override WORKGROUP_SIZE_X: u32 = {}u;", o.workgroup_size_x)?;
+        writeln!(f, "override WORKGROUP_SIZE_Y: u32 = {}u;", o.workgroup_size_y)?;
+        writeln!(f, "override SIMD_WIDTH: u32 = {}u;", o.simd_subgroup_width)?;
+        writeln!(f, "override SIMD_SUBGROUP_WIDTH: u32 = {}u;", o.simd_subgroup_width)?;
+        writeln!(f, "override USE_DP4A: bool = {};", o.use_dp4a)?;
+        writeln!(f, "override USE_COOP_MATRIX: bool = {};", o.use_coop_matrix)?;
+        writeln!(f, "override USE_HW_RT: bool = {};", o.use_hw_rt)?;
+        writeln!(f, "override ENABLE_SPECTRAL_STOKES_EMF: bool = {};", o.enable_spectral_stokes_emf)?;
+        writeln!(f, "override ENABLE_KULISCH_DETERMINISM: bool = {};", o.enable_kulisch_determinism)?;
+        writeln!(f, "override SANCTUARY_VIS_ONLY_GATE: bool = {};", o.sanctuary_vis_only_gate)?;
+        writeln!(f, "override MAX_VOLUMETRIC_STEPS: u32 = {}u;", o.max_volumetric_steps)?;
+        writeln!(f, "override RENDER_LENS_MODE: u32 = {}u;", o.render_lens_mode)?;
+        writeln!(f, "override COLOR_OUTPUT_ENCODING: u32 = {}u;", o.color_output_encoding)?;
+        writeln!(f, "override EMF_OUTPUT_SINK_MODE: u32 = {}u;", o.emf_output_sink_mode as u8)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,5 +382,44 @@ mod tests {
         assert!(dgpu.use_hw_rt);
         assert!(dgpu.use_coop_matrix);
         assert_eq!(dgpu.memory_route, MemoryRoute::DiscretePcieDma);
+    }
+
+    #[test]
+    fn h0_to_h5_and_colab_pipeline_overrides_preserve_sanctuary_and_sink_bounds() {
+        let h0 = AnvilPipelineOverrides::for_mobile_webgl2_h0(
+            false,
+            EmfSinkOverride::Sink2OfflineHyperspectralCube,
+        );
+        assert_eq!(h0.anvil_hw_profile, AnvilHwProfile::H0WasmWebGl2);
+        assert_eq!(h0.max_volumetric_steps, 24);
+        assert_eq!(h0.color_output_encoding, 2); // RGBM8 fallback
+        assert_eq!(
+            h0.emf_output_sink_mode,
+            EmfSinkOverride::Sink0TristimulusDisplayHdr,
+            "H0 mobile WebGL2 must clamp Sink 2 hyperspectral VRAM dumps back to Sink 0"
+        );
+        assert!(h0.sanctuary_vis_only_gate);
+
+        let ampere = AnvilPipelineOverrides::from_pci(
+            0x10DE,
+            0x2531,
+            AssuranceClass::A4EvidentiaryKulisch,
+            EmfSinkOverride::Sink1EcologicalBandIntegrals,
+        );
+        assert_eq!(ampere.anvil_hw_profile, AnvilHwProfile::H4WorkstationCoop);
+        assert!(ampere.enable_kulisch_determinism);
+        assert!(ampere.enable_spectral_stokes_emf);
+        assert_eq!(ampere.key_value_pairs().len(), 18);
+
+        let colab_a2 = AnvilPipelineOverrides::for_colab_worker(
+            ColabWorkerProfile::ProfileA2A100H100Master,
+            AssuranceClass::A2Schema134Biophysical,
+            EmfSinkOverride::Sink0TristimulusDisplayHdr,
+        );
+        assert_eq!(colab_a2.anvil_hw_profile, AnvilHwProfile::H5ExhibitionCinema);
+        assert_eq!(colab_a2.fidelity_tier, FidelityTier::F5CinemaReference);
+        let snippet = format!("{}", colab_a2.wesl_overrides_block());
+        assert!(snippet.contains("override ANVIL_HW_PROFILE: u32 = 5u;"));
+        assert!(snippet.contains("override SANCTUARY_VIS_ONLY_GATE: bool = true;"));
     }
 }
