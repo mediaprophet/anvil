@@ -13,6 +13,7 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+pub mod burst_offload;
 pub mod calibrate;
 pub mod crypto_probe;
 pub mod display_rig;
@@ -28,6 +29,12 @@ pub mod q42_wire;
 pub mod register;
 pub mod simd;
 
+#[cfg(feature = "alloc")]
+pub use burst_offload::{format_digest_hex, parse_digest_hex};
+pub use burst_offload::{
+    digests_equal_ct, is_zero_digest, BurstJobKind, BurstOffloadError, BurstOffloadRequest,
+    BurstOffloadTarget, DerivedCacheReceipt,
+};
 pub use calibrate::{calibrate_cpu_tile, CalibrationSample};
 pub use crypto_probe::{probe_cpu_vendor_stepping, probe_crypto, CryptoIsolationBits};
 #[cfg(feature = "alloc")]

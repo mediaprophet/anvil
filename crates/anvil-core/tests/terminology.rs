@@ -11,6 +11,7 @@ const MAT: &str = include_str!("../src/maturity_gate.rs");
 const RIG: &str = include_str!("../src/display_rig.rs");
 const RIG_TOPO: &str = include_str!("../src/display_rig/topology.rs");
 const RIG_YAML: &str = include_str!("../src/display_rig/yaml.rs");
+const BURST: &str = include_str!("../src/burst_offload.rs");
 
 fn forbidden(hay: &str) {
     let lower = hay.to_ascii_lowercase();
@@ -20,10 +21,10 @@ fn forbidden(hay: &str) {
 
 #[test]
 fn core_sources_keep_guardrails() {
-    for src in [LIB, ID, IR, CAL, NP, HP, HMC, MAT, RIG, RIG_TOPO, RIG_YAML] {
+    for src in [LIB, ID, IR, CAL, NP, HP, HMC, MAT, RIG, RIG_TOPO, RIG_YAML, BURST] {
         forbidden(src);
     }
-    for src in [HMC, MAT, RIG, RIG_TOPO, RIG_YAML] {
+    for src in [HMC, MAT, RIG, RIG_TOPO, RIG_YAML, BURST] {
         let lower = src.to_ascii_lowercase();
         assert!(!lower.contains("payload"), "use non-weaponized 'parcel' terminology");
         assert!(!lower.contains("3d asset"), "use Characterized Form terminology");

@@ -175,21 +175,15 @@ fn unquote(raw: &str) -> &str {
 
 fn parse_opt_str(raw: &str) -> Option<String> {
     let v = unquote(raw).trim();
-    if v.is_empty() || v.eq_ignore_ascii_case("null") || v == "~" {
-        None
-    } else {
-        Some(v.to_string())
-    }
+    (!(v.is_empty() || v.eq_ignore_ascii_case("null") || v == "~")).then(|| v.to_string())
 }
 
 fn parse_bool(raw: &str, line: usize) -> Result<bool, DisplayRigError> {
     let v = unquote(raw).trim();
-    if v.eq_ignore_ascii_case("true") {
-        Ok(true)
-    } else if v.eq_ignore_ascii_case("false") {
-        Ok(false)
-    } else {
-        Err(DisplayRigError::InvalidYamlValue { line })
+    match () {
+        _ if v.eq_ignore_ascii_case("true") => Ok(true),
+        _ if v.eq_ignore_ascii_case("false") => Ok(false),
+        _ => Err(DisplayRigError::InvalidYamlValue { line }),
     }
 }
 
@@ -366,6 +360,8 @@ pub fn parse_display_rig_yaml(yaml: &str) -> Result<DisplayRigTopology, DisplayR
     let mut deadline_ms = 16.667_f32;
     let mut rig_locked_exposure = true;
     let mut st = ParseState::default();
+    let mut seen_body = false;
+    let mut doc_ended = false;
 
     for (idx, raw_line) in yaml.lines().enumerate() {
         let line_no = idx + 1;
@@ -373,8 +369,19 @@ pub fn parse_display_rig_yaml(yaml: &str) -> Result<DisplayRigTopology, DisplayR
         if clean.trim().is_empty() {
             continue;
         }
+        if doc_ended {
+            return Err(DisplayRigError::MalformedYaml { line: line_no });
+        }
         let indent = clean.bytes().take_while(|b| *b == b' ').count();
         let trimmed = &clean[indent..];
+        if indent == 0 && !seen_body && (trimmed == "---" || trimmed.starts_with("%YAML") || trimmed.starts_with("%TAG")) {
+            continue;
+        }
+        if indent == 0 && trimmed == "..." {
+            doc_ended = true;
+            continue;
+        }
+        seen_body = true;
 
         if let Some(after_dash) = trimmed
             .strip_prefix('-')

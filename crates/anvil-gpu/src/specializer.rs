@@ -159,6 +159,145 @@ impl AnvilHwProfile {
     pub const fn requires_seam_safe_multi_frustum(self) -> bool {
         matches!(self, Self::H6MultiDisplay)
     }
+
+    /// Ordered canonical list of all 7 Anvil hardware specialization profiles (`H0`..`H6MultiDisplay`).
+    pub const ALL: [Self; 7] = [
+        Self::H0WasmWebGl2,
+        Self::H1MobileWebGpu,
+        Self::H2DesktopIgpu,
+        Self::H3DesktopDgpu,
+        Self::H4WorkstationCoop,
+        Self::H5ExhibitionCinema,
+        Self::H6MultiDisplay,
+    ];
+
+    /// Maximum Sparse Virtual Texturing (SVT) tile pyramid dimension (pixels) admitted on this tier.
+    pub const fn max_svt_tile_dim_px(self) -> u32 {
+        match self {
+            Self::H0WasmWebGl2 => 512,
+            Self::H1MobileWebGpu => 1_024,
+            Self::H2DesktopIgpu => 2_048,
+            Self::H3DesktopDgpu => 4_096,
+            Self::H4WorkstationCoop => 8_192,
+            Self::H5ExhibitionCinema | Self::H6MultiDisplay => 16_384,
+        }
+    }
+
+    /// Maximum meshlet screen-space geometric error threshold (pixels) from `H0` (`<= 4px`) to `H5`/`H6` (`<= 0.5px`).
+    pub const fn max_lod_screen_error_px(self) -> f32 {
+        match self {
+            Self::H0WasmWebGl2 | Self::H1MobileWebGpu => 4.0,
+            Self::H2DesktopIgpu => 2.0,
+            Self::H3DesktopDgpu => 1.0,
+            Self::H4WorkstationCoop => 0.75,
+            Self::H5ExhibitionCinema | Self::H6MultiDisplay => 0.5,
+        }
+    }
+
+    /// Directional sun shadow cascade count (CSM) admitted on this tier.
+    pub const fn shadow_cascade_count(self) -> u8 {
+        match self {
+            Self::H0WasmWebGl2 => 2,
+            Self::H1MobileWebGpu => 3,
+            Self::H2DesktopIgpu
+            | Self::H3DesktopDgpu
+            | Self::H4WorkstationCoop
+            | Self::H5ExhibitionCinema
+            | Self::H6MultiDisplay => 4,
+        }
+    }
+
+    /// Per-cascade shadow map resolution (pixels) admitted on this tier.
+    pub const fn shadow_map_res_px(self) -> u32 {
+        match self {
+            Self::H0WasmWebGl2 | Self::H1MobileWebGpu => 1_024,
+            Self::H2DesktopIgpu => 2_048,
+            Self::H3DesktopDgpu
+            | Self::H4WorkstationCoop
+            | Self::H5ExhibitionCinema
+            | Self::H6MultiDisplay => 4_096,
+        }
+    }
+
+    /// Global illumination and reflection ladder rung active on this tier.
+    pub const fn gi_reflection_tier(self) -> GiReflectionTier {
+        match self {
+            Self::H0WasmWebGl2 => GiReflectionTier::ProbeShCubemap,
+            Self::H1MobileWebGpu => GiReflectionTier::ProbeShSsao,
+            Self::H2DesktopIgpu => GiReflectionTier::DdgiHalfSsr,
+            Self::H3DesktopDgpu => GiReflectionTier::DdgiFullSsrGtao,
+            Self::H4WorkstationCoop => GiReflectionTier::HwRtSurfelGi,
+            Self::H5ExhibitionCinema => GiReflectionTier::SpectralPathTracedGi,
+            Self::H6MultiDisplay => GiReflectionTier::WorldSpaceSeamSafeRtGi,
+        }
+    }
+
+    /// Complete deterministic parity descriptor combining overrides, `.hmc` budget, and quality thresholds.
+    pub const fn parity_descriptor(self) -> TierParityDescriptor {
+        let overrides = AnvilPipelineOverrides::for_profile(self);
+        TierParityDescriptor {
+            profile: self,
+            overrides,
+            hmc_budget: self.hmc_streaming_budget(),
+            max_svt_tile_dim_px: self.max_svt_tile_dim_px(),
+            max_lod_screen_error_px: self.max_lod_screen_error_px(),
+            shadow_cascade_count: self.shadow_cascade_count(),
+            shadow_map_res_px: self.shadow_map_res_px(),
+            gi_reflection_tier: self.gi_reflection_tier(),
+            requires_hw_ray_query: overrides.use_hw_rt,
+        }
+    }
+}
+
+/// Monotonic Global Illumination & Reflections quality ladder (`H0`..`H6MultiDisplay`).
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GiReflectionTier {
+    /// `H0`: SH irradiance + 64² sky cubemap + baked AO.
+    ProbeShCubemap = 0,
+    /// `H1`: SH probe grid + prefiltered cubemap + half-res SSAO.
+    ProbeShSsao = 1,
+    /// `H2`: 3D DDGI probe volume + half-res SSR + half-res GTAO.
+    DdgiHalfSsr = 2,
+    /// `H3`: DDGI / Radiance Cascades + full-res SSR + temporal GTAO + bent normals.
+    DdgiFullSsrGtao = 3,
+    /// `H4`: Hardware `RAY_QUERY` RT reflections/shadows + RT Surfel GI + GTAO.
+    HwRtSurfelGi = 4,
+    /// `H5`: Multi-bounce spectral path-traced GI + SVGF + RT soft area shadows.
+    SpectralPathTracedGi = 5,
+    /// `H6MultiDisplay`: World-space DDGI / RT Surfel GI + RT reflections/cubemap (per-tile SSR disabled).
+    WorldSpaceSeamSafeRtGi = 6,
+}
+
+/// Complete single-tier specialization & budget snapshot audited by [`AnvilPipelineOverrides::verify_monotonic_tier_progression`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct TierParityDescriptor {
+    pub profile: AnvilHwProfile,
+    pub overrides: AnvilPipelineOverrides,
+    pub hmc_budget: AnvilHmcTierBudget,
+    pub max_svt_tile_dim_px: u32,
+    pub max_lod_screen_error_px: f32,
+    pub shadow_cascade_count: u8,
+    pub shadow_map_res_px: u32,
+    pub gi_reflection_tier: GiReflectionTier,
+    pub requires_hw_ray_query: bool,
+}
+
+/// Fail-closed audit violations if any tier regresses across `H0`..`H6MultiDisplay`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum TierParityViolation {
+    IncompleteTierMatrix { expected: usize, actual: usize },
+    ProfileOrderRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    FidelityRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    HmcBudgetRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    SvtTileBudgetRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    LodScreenErrorRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    ShadowBudgetRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    GiReflectionRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    VolumetricStepsRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    WorkgroupSizeRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
+    H6SeamSafetyViolation,
+    SanctuaryVisOnlyGateDisabled { profile: AnvilHwProfile },
 }
 
 /// Convenience helper mapping any [`AnvilHwProfile`] to its 5-tier `.hmc` Chronicle streaming budget.
@@ -589,6 +728,129 @@ impl AnvilPipelineOverrides {
     /// Format the `H6MultiDisplay` / `OUT-07` seam-safe WESL/WGSL override extension block.
     pub fn wesl_multi_display_overrides_block(self) -> impl core::fmt::Display {
         WeslMultiDisplayOverridesDisplay(self)
+    }
+
+    /// Return the complete ordered 7-tier specialization & budget matrix (`H0`..`H6MultiDisplay`).
+    pub const fn all_tier_profiles() -> [TierParityDescriptor; 7] {
+        [
+            AnvilHwProfile::H0WasmWebGl2.parity_descriptor(),
+            AnvilHwProfile::H1MobileWebGpu.parity_descriptor(),
+            AnvilHwProfile::H2DesktopIgpu.parity_descriptor(),
+            AnvilHwProfile::H3DesktopDgpu.parity_descriptor(),
+            AnvilHwProfile::H4WorkstationCoop.parity_descriptor(),
+            AnvilHwProfile::H5ExhibitionCinema.parity_descriptor(),
+            AnvilHwProfile::H6MultiDisplay.parity_descriptor(),
+        ]
+    }
+
+    /// Fail-closed audit proving mathematically monotonic graceful degradation across
+    /// all 7 tiers (`H0`..`H6MultiDisplay`) without manual shader forks, plus `H6MultiDisplay`
+    /// seam-safe world-space shading invariants.
+    pub fn verify_monotonic_tier_progression() -> Result<[TierParityDescriptor; 7], TierParityViolation>
+    {
+        let matrix = Self::all_tier_profiles();
+        Self::verify_parity_slice(&matrix)?;
+        Ok(matrix)
+    }
+
+    /// Verify monotonic tier progression and `H6MultiDisplay` seam-safety over a 7-tier slice.
+    pub fn verify_parity_slice(tiers: &[TierParityDescriptor]) -> Result<(), TierParityViolation> {
+        if tiers.len() != AnvilHwProfile::ALL.len() {
+            return Err(TierParityViolation::IncompleteTierMatrix {
+                expected: AnvilHwProfile::ALL.len(),
+                actual: tiers.len(),
+            });
+        }
+        for (idx, desc) in tiers.iter().enumerate() {
+            if !desc.overrides.sanctuary_vis_only_gate {
+                return Err(TierParityViolation::SanctuaryVisOnlyGateDisabled {
+                    profile: desc.profile,
+                });
+            }
+            if !desc.max_lod_screen_error_px.is_finite() || desc.max_lod_screen_error_px <= 0.0 {
+                return Err(TierParityViolation::LodScreenErrorRegression {
+                    prev: desc.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.profile == AnvilHwProfile::H6MultiDisplay {
+                let o = desc.overrides;
+                if !o.enable_world_space_gi
+                    || !o.rig_locked_exposure
+                    || !o.disable_per_tile_ssr
+                    || !o.disable_per_tile_vignette
+                    || o.output_adaptation_mode != OutputAdaptationMode::Out07MultiFrustumDisplay
+                {
+                    return Err(TierParityViolation::H6SeamSafetyViolation);
+                }
+            }
+            if idx == 0 {
+                continue;
+            }
+            let prev = &tiers[idx - 1];
+            if (desc.profile as u8) <= (prev.profile as u8) {
+                return Err(TierParityViolation::ProfileOrderRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.overrides.fidelity_tier < prev.overrides.fidelity_tier {
+                return Err(TierParityViolation::FidelityRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.hmc_budget.min_admitted_tier.as_u8() > prev.hmc_budget.min_admitted_tier.as_u8()
+                || desc.hmc_budget.max_resident_chunk_bytes < prev.hmc_budget.max_resident_chunk_bytes
+                || desc.hmc_budget.max_header_index_bytes < prev.hmc_budget.max_header_index_bytes
+                || desc.hmc_budget.micro_lens_min_scale_m > prev.hmc_budget.micro_lens_min_scale_m
+                || desc.hmc_budget.micro_lens_max_scale_m < prev.hmc_budget.micro_lens_max_scale_m
+            {
+                return Err(TierParityViolation::HmcBudgetRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.max_svt_tile_dim_px < prev.max_svt_tile_dim_px {
+                return Err(TierParityViolation::SvtTileBudgetRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.max_lod_screen_error_px > prev.max_lod_screen_error_px {
+                return Err(TierParityViolation::LodScreenErrorRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.shadow_cascade_count < prev.shadow_cascade_count
+                || desc.shadow_map_res_px < prev.shadow_map_res_px
+            {
+                return Err(TierParityViolation::ShadowBudgetRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.gi_reflection_tier < prev.gi_reflection_tier {
+                return Err(TierParityViolation::GiReflectionRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.overrides.max_volumetric_steps < prev.overrides.max_volumetric_steps {
+                return Err(TierParityViolation::VolumetricStepsRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+            if desc.overrides.workgroup_size_x < prev.overrides.workgroup_size_x {
+                return Err(TierParityViolation::WorkgroupSizeRegression {
+                    prev: prev.profile,
+                    next: desc.profile,
+                });
+            }
+        }
+        Ok(())
     }
 }
 

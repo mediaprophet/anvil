@@ -13,9 +13,11 @@ pub mod specializer;
 
 pub use adapter_probe::{bind_gpu_into_profile, etalon_bind_gpu, AdapterReport};
 pub use anvil_core::{
-    parse_display_rig_yaml, schedule_split_frame_tiles, schedule_split_frame_tiles_vec,
-    AnvilHardwareTier, AnvilHmcTierBudget, BezelCompensation, ClockSyncLadder, ClusterSyncPolicy,
-    CommonsMaturityTier, DisplayFrustumSpec, DisplayProjectionKind, DisplayRigError,
+    digests_equal_ct, format_digest_hex, is_zero_digest, parse_digest_hex, parse_display_rig_yaml,
+    schedule_split_frame_tiles, schedule_split_frame_tiles_vec, AnvilHardwareTier,
+    AnvilHmcTierBudget, BezelCompensation, BurstJobKind, BurstOffloadError, BurstOffloadRequest,
+    BurstOffloadTarget, ClockSyncLadder, ClusterSyncPolicy, CommonsMaturityTier,
+    DerivedCacheReceipt, DisplayFrustumSpec, DisplayProjectionKind, DisplayRigError,
     DisplayRigTopology, DisplayTransferCurve, GpuAdapterSpec, HmcChunkSliceRequest,
     HmcStreamingTier, HostNodeSpec, MaturityGateClaim, MultiGpuStrategy, OffAxisFrustum,
     SplitFrameTileWeight, WarpEdgeBlend, WavebandDomain, WavebandRangeDescriptor,
@@ -23,6 +25,6 @@ pub use anvil_core::{
 };
 pub use specializer::{
     hints_for_pci, hmc_budget_for_gpu_tier, AnvilHwProfile, AnvilPipelineOverrides,
-    AssuranceClass, ColabWorkerProfile, EmfSinkOverride, FidelityTier, OutputAdaptationMode,
-    SpecializerHints,
+    AssuranceClass, ColabWorkerProfile, EmfSinkOverride, FidelityTier, GiReflectionTier,
+    OutputAdaptationMode, SpecializerHints, TierParityDescriptor, TierParityViolation,
 };

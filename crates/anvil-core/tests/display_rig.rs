@@ -556,4 +556,42 @@ hosts:
         assert_eq!(proj.warp_mesh_uri(), Some("qualia://rig/cyl/arc0.warp"));
         assert!((proj.overscan_guard_band() - 0.08).abs() < 1e-6);
     }
+
+    #[test]
+    fn yaml_parser_supports_yaml_directive_and_document_markers() {
+        let yaml_ld = r#"
+%YAML 1.2
+%TAG !q42! tag:qualia.org,2026:
+---
+rig_id: yaml-ld-q42-desk
+sync_policy: soft-pace
+clock_sync: local-swap-group
+hosts:
+  - node_id: desk-0
+    gpus:
+      - adapter_id: pci:0000:01:00.0
+        hardware_tier: H3
+        vram_mib: 12288
+        strategy: per-display-affinity
+        ema_gpu_ms: 6.5
+        displays:
+          - display_id: main-0
+            width_px: 2560
+            height_px: 1440
+            refresh_hz: 120.0
+...
+# Trailing comment after document end is permitted.
+"#;
+        let rig = parse_display_rig_yaml(yaml_ld).expect("yaml-ld-q42 header/footer must parse");
+        assert_eq!(rig.rig_id, "yaml-ld-q42-desk");
+        assert_eq!(rig.total_display_count(), 1);
+        assert!(rig.is_zero_warp_fast_path());
+
+        // Trailing non-comment lines after `...` MUST fail closed.
+        let trailing_doc = format!("{yaml_ld}\nrig_id: injected-second-doc\n");
+        assert!(matches!(
+            parse_display_rig_yaml(&trailing_doc),
+            Err(DisplayRigError::MalformedYaml { .. })
+        ));
+    }
 }
