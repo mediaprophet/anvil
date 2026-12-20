@@ -3,15 +3,70 @@
 //! Etalon mutates `prism::Module` pipeline-overridable constants with these
 //! values before pipeline creation (or lowers them via `process_overrides` for
 //! WebGL2 `GLSL ES 3.00`). Zero `wgpu`/`prism` crate dependency.
+//!
+//! Copyright (c) 2026 Timothy Charles Holborn. CC BY-NC-ND 4.0.
 
 use anvil_core::{
-    lookup, AnvilHardwareTier, AnvilHmcTierBudget, MemoryRoute, CAP_HW_RAY_TRACING,
-    CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A,
+    lookup, AnvilHardwareTier, AnvilHmcTierBudget, DisplayRigError, DisplayRigTopology,
+    MemoryRoute, CAP_HW_RAY_TRACING, CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A,
 };
 
-/// Canonical Anvil hardware specialization tiers (`H0`..`H5`).
+/// Output adaptation pipeline mode (`OUT-01`..`OUT-07`), discriminant-aligned with `etalon-render`.
+#[repr(u32)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OutputAdaptationMode {
+    /// `OUT-01`: Linear `CIE XYZ -> Rec.2020` + ST-2084 PQ / HLG / AgX / ACES / PBR-Neutral + IGN dither.
+    #[default]
+    Out01Rec2020Hdr = 0,
+    /// `OUT-02`: Equidistant / orthographic fulldome fisheye ray-projection remap.
+    Out02FulldomeFisheye = 1,
+    /// `OUT-03`: Multi-view plenoptic quilt / SLM angular-spectrum phase light-field tile synthesis.
+    Out03PlenopticQuilt = 2,
+    /// `OUT-04`: Radial foveated XR gaze-centered warp + lateral chromatic dispersion pre-compensation.
+    Out04FoveatedXr = 3,
+    /// `OUT-05`: Real temporal ITU-R BT.1702 Harding `< 3.0 Hz` luminance & saturated-red flash regulator.
+    Out05HardingTemporal = 4,
+    /// `OUT-06`: WebGL2 1-TU Morton 2x2 packed EMF compat atlas sampling path.
+    Out06WebGl2Atlas = 5,
+    /// `OUT-07`: Topology-agnostic multi-frustum display adaptation (bezel compensation, off-axis frustums,
+    /// optional warp mesh + soft-edge blend + black-level lift, per-display 3D LUT, overscan guard-band).
+    Out07MultiFrustumDisplay = 6,
+}
+
+impl OutputAdaptationMode {
+    pub const fn as_u32(self) -> u32 {
+        self as u32
+    }
+
+    pub const fn from_u32(value: u32) -> Option<Self> {
+        match value {
+            0 => Some(Self::Out01Rec2020Hdr),
+            1 => Some(Self::Out02FulldomeFisheye),
+            2 => Some(Self::Out03PlenopticQuilt),
+            3 => Some(Self::Out04FoveatedXr),
+            4 => Some(Self::Out05HardingTemporal),
+            5 => Some(Self::Out06WebGl2Atlas),
+            6 => Some(Self::Out07MultiFrustumDisplay),
+            _ => None,
+        }
+    }
+
+    pub const fn as_canonical_tag(self) -> &'static str {
+        match self {
+            Self::Out01Rec2020Hdr => "OUT-01-Rec2020Hdr",
+            Self::Out02FulldomeFisheye => "OUT-02-FulldomeFisheye",
+            Self::Out03PlenopticQuilt => "OUT-03-PlenopticQuilt",
+            Self::Out04FoveatedXr => "OUT-04-FoveatedXr",
+            Self::Out05HardingTemporal => "OUT-05-HardingTemporal",
+            Self::Out06WebGl2Atlas => "OUT-06-WebGl2Atlas",
+            Self::Out07MultiFrustumDisplay => "OUT-07-MultiFrustumDisplay",
+        }
+    }
+}
+
+/// Canonical Anvil hardware specialization tiers (`H0`..`H6`).
 #[repr(u8)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AnvilHwProfile {
     /// Browser WASM + Mobile/Desktop WebGL2 (`GLSL ES 3.00`, `<= 14` TU, `<= 16 KiB` UBO).
     H0WasmWebGl2 = 0,
@@ -25,6 +80,8 @@ pub enum AnvilHwProfile {
     H4WorkstationCoop = 4,
     /// Exhibition Cinema / Colab `Profile A2` (`A100`/`H100` 80 GB, multi-view / full Stokes `.emf`).
     H5ExhibitionCinema = 5,
+    /// Topology-agnostic multi-display, multi-GPU, and networked multi-host presentation (`K >= 1, G >= 1, N >= 1`).
+    H6MultiDisplay = 6,
 }
 
 impl AnvilHwProfile {
@@ -36,6 +93,19 @@ impl AnvilHwProfile {
             Self::H3DesktopDgpu => AnvilHardwareTier::H3,
             Self::H4WorkstationCoop => AnvilHardwareTier::H4,
             Self::H5ExhibitionCinema => AnvilHardwareTier::H5,
+            Self::H6MultiDisplay => AnvilHardwareTier::H6,
+        }
+    }
+
+    pub const fn from_hardware_tier(tier: AnvilHardwareTier) -> Self {
+        match tier {
+            AnvilHardwareTier::H0 => Self::H0WasmWebGl2,
+            AnvilHardwareTier::H1 => Self::H1MobileWebGpu,
+            AnvilHardwareTier::H2 => Self::H2DesktopIgpu,
+            AnvilHardwareTier::H3 => Self::H3DesktopDgpu,
+            AnvilHardwareTier::H4 => Self::H4WorkstationCoop,
+            AnvilHardwareTier::H5 => Self::H5ExhibitionCinema,
+            AnvilHardwareTier::H6 => Self::H6MultiDisplay,
         }
     }
 
@@ -51,7 +121,7 @@ impl AnvilHwProfile {
             Self::H2DesktopIgpu => FidelityTier::F2BalancedRealtime,
             Self::H3DesktopDgpu => FidelityTier::F3Production16,
             Self::H4WorkstationCoop => FidelityTier::F4BroadcastHdr,
-            Self::H5ExhibitionCinema => FidelityTier::F5CinemaReference,
+            Self::H5ExhibitionCinema | Self::H6MultiDisplay => FidelityTier::F5CinemaReference,
         }
     }
 
@@ -62,7 +132,7 @@ impl AnvilHwProfile {
             Self::H2DesktopIgpu => 48,
             Self::H3DesktopDgpu => 64,
             Self::H4WorkstationCoop => 96,
-            Self::H5ExhibitionCinema => 128,
+            Self::H5ExhibitionCinema | Self::H6MultiDisplay => 128,
         }
     }
 
@@ -70,8 +140,24 @@ impl AnvilHwProfile {
         match self {
             Self::H0WasmWebGl2 | Self::H1MobileWebGpu | Self::H2DesktopIgpu => 64,
             Self::H3DesktopDgpu => 128,
-            Self::H4WorkstationCoop | Self::H5ExhibitionCinema => 256,
+            Self::H4WorkstationCoop | Self::H5ExhibitionCinema | Self::H6MultiDisplay => 256,
         }
+    }
+
+    pub const fn default_output_adaptation_mode(self) -> OutputAdaptationMode {
+        match self {
+            Self::H0WasmWebGl2 => OutputAdaptationMode::Out06WebGl2Atlas,
+            Self::H1MobileWebGpu
+            | Self::H2DesktopIgpu
+            | Self::H3DesktopDgpu
+            | Self::H4WorkstationCoop
+            | Self::H5ExhibitionCinema => OutputAdaptationMode::Out01Rec2020Hdr,
+            Self::H6MultiDisplay => OutputAdaptationMode::Out07MultiFrustumDisplay,
+        }
+    }
+
+    pub const fn requires_seam_safe_multi_frustum(self) -> bool {
+        matches!(self, Self::H6MultiDisplay)
     }
 }
 
@@ -203,7 +289,7 @@ pub fn hints_for_pci(vendor_id: u16, device_id: u16) -> SpecializerHints {
     }
 }
 
-/// Complete 18-constant `etalon::anvil::overrides` specialization vector.
+/// Complete 18-constant `etalon::anvil::overrides` vector plus `H6MultiDisplay` seam-safe flags.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct AnvilPipelineOverrides {
     pub anvil_hw_profile: AnvilHwProfile,
@@ -222,9 +308,109 @@ pub struct AnvilPipelineOverrides {
     pub render_lens_mode: u32,
     pub color_output_encoding: u32,
     pub emf_output_sink_mode: EmfSinkOverride,
+    pub output_adaptation_mode: OutputAdaptationMode,
+    pub enable_world_space_gi: bool,
+    pub rig_locked_exposure: bool,
+    pub disable_per_tile_ssr: bool,
+    pub disable_per_tile_vignette: bool,
+    pub multi_frustum_overscan_enabled: bool,
 }
 
 impl AnvilPipelineOverrides {
+    /// Construct canonical pipeline specialization constants for any `AnvilHwProfile` (`H0`..`H6`).
+    ///
+    /// For [`AnvilHwProfile::H6MultiDisplay`], locks seam-safe world-space GI, rig-locked
+    /// exposure, disabled per-tile SSR and vignette, and [`OutputAdaptationMode::Out07MultiFrustumDisplay`].
+    pub const fn for_profile(profile: AnvilHwProfile) -> Self {
+        let is_h6 = matches!(profile, AnvilHwProfile::H6MultiDisplay);
+        let has_dp4a = (profile as u8) >= (AnvilHwProfile::H2DesktopIgpu as u8);
+        let has_rt_coop = (profile as u8) >= (AnvilHwProfile::H4WorkstationCoop as u8);
+        let simd_width = if (profile as u8) >= (AnvilHwProfile::H3DesktopDgpu as u8) {
+            32
+        } else {
+            16
+        };
+        Self {
+            anvil_hw_profile: profile,
+            fidelity_tier: profile.default_fidelity_tier(),
+            assurance_class: AssuranceClass::A2Schema134Biophysical,
+            workgroup_size_x: profile.default_workgroup_size_x(),
+            workgroup_size_y: 1,
+            simd_subgroup_width: simd_width,
+            use_dp4a: has_dp4a,
+            use_coop_matrix: has_rt_coop,
+            use_hw_rt: has_rt_coop,
+            enable_spectral_stokes_emf: (profile as u8) >= (AnvilHwProfile::H3DesktopDgpu as u8),
+            enable_kulisch_determinism: false,
+            sanctuary_vis_only_gate: true,
+            max_volumetric_steps: profile.default_max_volumetric_steps(),
+            render_lens_mode: 0,
+            color_output_encoding: 0,
+            emf_output_sink_mode: EmfSinkOverride::Sink0TristimulusDisplayHdr,
+            output_adaptation_mode: profile.default_output_adaptation_mode(),
+            enable_world_space_gi: (profile as u8) >= (AnvilHwProfile::H2DesktopIgpu as u8),
+            rig_locked_exposure: is_h6,
+            disable_per_tile_ssr: is_h6,
+            disable_per_tile_vignette: is_h6,
+            multi_frustum_overscan_enabled: is_h6,
+        }
+    }
+
+    /// Specialize an `H6MultiDisplay` adapter pipeline from a validated [`DisplayRigTopology`].
+    ///
+    /// Preserves per-GPU compute tier scaling (`gpu_tier`) for heterogeneous rigs while locking
+    /// seam-safe world-space GI, rig-locked exposure, disabled per-tile SSR/vignette, and
+    /// zero-warp bypass (`multi_frustum_overscan_enabled == false`) on direct-view desk fast paths.
+    pub fn for_display_rig(
+        rig: &DisplayRigTopology,
+        gpu_tier: AnvilHardwareTier,
+        assurance: AssuranceClass,
+        sink: EmfSinkOverride,
+    ) -> Result<Self, DisplayRigError> {
+        rig.validate()?;
+        let adapter_profile = AnvilHwProfile::from_hardware_tier(gpu_tier);
+        let multi_display = rig.total_display_count() > 1;
+        let kulisch = matches!(
+            assurance,
+            AssuranceClass::A3FiduciaryClinical | AssuranceClass::A4EvidentiaryKulisch
+        );
+        let safe_sink = if matches!(adapter_profile, AnvilHwProfile::H0WasmWebGl2)
+            && matches!(sink, EmfSinkOverride::Sink2OfflineHyperspectralCube)
+        {
+            EmfSinkOverride::Sink0TristimulusDisplayHdr
+        } else {
+            sink
+        };
+        Ok(Self {
+            anvil_hw_profile: AnvilHwProfile::H6MultiDisplay,
+            fidelity_tier: adapter_profile.default_fidelity_tier(),
+            assurance_class: assurance,
+            workgroup_size_x: adapter_profile.default_workgroup_size_x(),
+            workgroup_size_y: 1,
+            simd_subgroup_width: if adapter_profile >= AnvilHwProfile::H3DesktopDgpu {
+                32
+            } else {
+                16
+            },
+            use_dp4a: adapter_profile >= AnvilHwProfile::H2DesktopIgpu,
+            use_coop_matrix: adapter_profile >= AnvilHwProfile::H4WorkstationCoop,
+            use_hw_rt: adapter_profile >= AnvilHwProfile::H4WorkstationCoop,
+            enable_spectral_stokes_emf: adapter_profile >= AnvilHwProfile::H3DesktopDgpu,
+            enable_kulisch_determinism: kulisch,
+            sanctuary_vis_only_gate: true,
+            max_volumetric_steps: adapter_profile.default_max_volumetric_steps(),
+            render_lens_mode: 0,
+            color_output_encoding: 0,
+            emf_output_sink_mode: safe_sink,
+            output_adaptation_mode: OutputAdaptationMode::Out07MultiFrustumDisplay,
+            enable_world_space_gi: true,
+            rig_locked_exposure: rig.rig_locked_exposure || multi_display,
+            disable_per_tile_ssr: multi_display,
+            disable_per_tile_vignette: multi_display,
+            multi_frustum_overscan_enabled: !rig.is_zero_warp_fast_path(),
+        })
+    }
+
     /// Construct pipeline specialization constants from PCI vendor/device IDs and assurance policy.
     pub fn from_pci(
         vendor_id: u16,
@@ -260,6 +446,12 @@ impl AnvilPipelineOverrides {
             render_lens_mode: 0,
             color_output_encoding: 0,
             emf_output_sink_mode: sink,
+            output_adaptation_mode: profile.default_output_adaptation_mode(),
+            enable_world_space_gi: profile >= AnvilHwProfile::H2DesktopIgpu,
+            rig_locked_exposure: false,
+            disable_per_tile_ssr: false,
+            disable_per_tile_vignette: false,
+            multi_frustum_overscan_enabled: false,
         }
     }
 
@@ -292,6 +484,12 @@ impl AnvilPipelineOverrides {
             render_lens_mode: 0,
             color_output_encoding: if ext_color_buffer_half_float { 0 } else { 2 },
             emf_output_sink_mode: safe_sink,
+            output_adaptation_mode: OutputAdaptationMode::Out06WebGl2Atlas,
+            enable_world_space_gi: false,
+            rig_locked_exposure: false,
+            disable_per_tile_ssr: false,
+            disable_per_tile_vignette: false,
+            multi_frustum_overscan_enabled: false,
         }
     }
 
@@ -327,10 +525,16 @@ impl AnvilPipelineOverrides {
             render_lens_mode: 0,
             color_output_encoding: 0,
             emf_output_sink_mode: sink,
+            output_adaptation_mode: profile.default_output_adaptation_mode(),
+            enable_world_space_gi: true,
+            rig_locked_exposure: false,
+            disable_per_tile_ssr: false,
+            disable_per_tile_vignette: false,
+            multi_frustum_overscan_enabled: false,
         }
     }
 
-    /// Zero-heap fixed array of `(override_name, f64)` pairs directly consumable by `prism::back::PipelineConstants`.
+    /// Zero-heap fixed array of 18 canonical `(override_name, f64)` pairs directly consumable by `prism::back::PipelineConstants`.
     pub const fn key_value_pairs(self) -> [(&'static str, f64); 18] {
         const fn bool_f64(flag: bool) -> f64 {
             if flag { 1.0 } else { 0.0 }
@@ -357,6 +561,21 @@ impl AnvilPipelineOverrides {
         ]
     }
 
+    /// Zero-heap fixed array of 6 `H6MultiDisplay` & `OUT-07` seam-safe specialization constants.
+    pub const fn multi_display_key_value_pairs(self) -> [(&'static str, f64); 6] {
+        const fn bool_f64(flag: bool) -> f64 {
+            if flag { 1.0 } else { 0.0 }
+        }
+        [
+            ("OUTPUT_ADAPTATION_MODE", self.output_adaptation_mode as u32 as f64),
+            ("ENABLE_WORLD_SPACE_GI", bool_f64(self.enable_world_space_gi)),
+            ("RIG_LOCKED_EXPOSURE", bool_f64(self.rig_locked_exposure)),
+            ("DISABLE_PER_TILE_SSR", bool_f64(self.disable_per_tile_ssr)),
+            ("DISABLE_PER_TILE_VIGNETTE", bool_f64(self.disable_per_tile_vignette)),
+            ("MULTI_FRUSTUM_OVERSCAN_ENABLED", bool_f64(self.multi_frustum_overscan_enabled)),
+        ]
+    }
+
     /// Expose the 5-tier progressive `.hmc` Chronicle streaming budget alongside shader overrides.
     pub const fn hmc_streaming_budget(self) -> AnvilHmcTierBudget {
         self.anvil_hw_profile.hmc_streaming_budget()
@@ -365,6 +584,11 @@ impl AnvilPipelineOverrides {
     /// Format as a complete `etalon::anvil::overrides` WESL/WGSL block.
     pub fn wesl_overrides_block(self) -> impl core::fmt::Display {
         WeslAnvilOverridesDisplay(self)
+    }
+
+    /// Format the `H6MultiDisplay` / `OUT-07` seam-safe WESL/WGSL override extension block.
+    pub fn wesl_multi_display_overrides_block(self) -> impl core::fmt::Display {
+        WeslMultiDisplayOverridesDisplay(self)
     }
 }
 
@@ -391,6 +615,24 @@ impl core::fmt::Display for WeslAnvilOverridesDisplay {
         writeln!(f, "override RENDER_LENS_MODE: u32 = {}u;", o.render_lens_mode)?;
         writeln!(f, "override COLOR_OUTPUT_ENCODING: u32 = {}u;", o.color_output_encoding)?;
         writeln!(f, "override EMF_OUTPUT_SINK_MODE: u32 = {}u;", o.emf_output_sink_mode as u8)
+    }
+}
+
+struct WeslMultiDisplayOverridesDisplay(AnvilPipelineOverrides);
+
+impl core::fmt::Display for WeslMultiDisplayOverridesDisplay {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let o = self.0;
+        writeln!(f, "override OUTPUT_ADAPTATION_MODE: u32 = {}u;", o.output_adaptation_mode as u32)?;
+        writeln!(f, "override ENABLE_WORLD_SPACE_GI: bool = {};", o.enable_world_space_gi)?;
+        writeln!(f, "override RIG_LOCKED_EXPOSURE: bool = {};", o.rig_locked_exposure)?;
+        writeln!(f, "override DISABLE_PER_TILE_SSR: bool = {};", o.disable_per_tile_ssr)?;
+        writeln!(f, "override DISABLE_PER_TILE_VIGNETTE: bool = {};", o.disable_per_tile_vignette)?;
+        writeln!(
+            f,
+            "override MULTI_FRUSTUM_OVERSCAN_ENABLED: bool = {};",
+            o.multi_frustum_overscan_enabled
+        )
     }
 }
 

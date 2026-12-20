@@ -8,11 +8,14 @@
 #![forbid(unsafe_op_in_unsafe_fn)]
 #![allow(clippy::missing_safety_doc)]
 
+#[cfg(any(test, feature = "alloc"))]
+extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
 pub mod calibrate;
 pub mod crypto_probe;
+pub mod display_rig;
 pub mod hmc_streaming;
 #[cfg(feature = "std")]
 pub mod host_probe;
@@ -27,6 +30,16 @@ pub mod simd;
 
 pub use calibrate::{calibrate_cpu_tile, CalibrationSample};
 pub use crypto_probe::{probe_cpu_vendor_stepping, probe_crypto, CryptoIsolationBits};
+#[cfg(feature = "alloc")]
+pub use display_rig::{
+    parse_display_rig_yaml, schedule_split_frame_tiles_vec, DisplayFrustumSpec,
+    DisplayProjectionKind, DisplayRigTopology, GpuAdapterSpec, HostNodeSpec,
+};
+pub use display_rig::{
+    schedule_split_frame_tiles, BezelCompensation, ClockSyncLadder, ClusterSyncPolicy,
+    DisplayRigError, DisplayTransferCurve, MultiGpuStrategy, OffAxisFrustum, SplitFrameTileWeight,
+    WarpEdgeBlend, RECOMMENDED_OVERSCAN_MAX, RECOMMENDED_OVERSCAN_MIN,
+};
 pub use hmc_streaming::{
     filter_range_chunks, select_streaming_tier_for_distance, AnvilHardwareTier, AnvilHmcTierBudget,
     HmcChunkSliceRequest, HmcStreamingError, HmcStreamingTier, MeronymyScaleBand,
