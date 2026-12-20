@@ -10,7 +10,11 @@ pub mod adapter_probe;
 pub mod specializer;
 
 pub use adapter_probe::{bind_gpu_into_profile, etalon_bind_gpu, AdapterReport};
+pub use anvil_core::{
+    AnvilHardwareTier, AnvilHmcTierBudget, CommonsMaturityTier, HmcChunkSliceRequest,
+    HmcStreamingTier, MaturityGateClaim, WavebandDomain, WavebandRangeDescriptor,
+};
 pub use specializer::{
-    hints_for_pci, AnvilHwProfile, AnvilPipelineOverrides, AssuranceClass, ColabWorkerProfile,
-    EmfSinkOverride, FidelityTier, SpecializerHints,
+    hints_for_pci, hmc_budget_for_gpu_tier, AnvilHwProfile, AnvilPipelineOverrides,
+    AssuranceClass, ColabWorkerProfile, EmfSinkOverride, FidelityTier, SpecializerHints,
 };

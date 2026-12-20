@@ -4,7 +4,10 @@
 //! values before pipeline creation (or lowers them via `process_overrides` for
 //! WebGL2 `GLSL ES 3.00`). Zero `wgpu`/`prism` crate dependency.
 
-use anvil_core::{lookup, MemoryRoute, CAP_HW_RAY_TRACING, CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A};
+use anvil_core::{
+    lookup, AnvilHardwareTier, AnvilHmcTierBudget, MemoryRoute, CAP_HW_RAY_TRACING,
+    CAP_VK_COOP_MATRIX, CAP_WGSL_DP4A,
+};
 
 /// Canonical Anvil hardware specialization tiers (`H0`..`H5`).
 #[repr(u8)]
@@ -25,6 +28,22 @@ pub enum AnvilHwProfile {
 }
 
 impl AnvilHwProfile {
+    pub const fn to_hardware_tier(self) -> AnvilHardwareTier {
+        match self {
+            Self::H0WasmWebGl2 => AnvilHardwareTier::H0,
+            Self::H1MobileWebGpu => AnvilHardwareTier::H1,
+            Self::H2DesktopIgpu => AnvilHardwareTier::H2,
+            Self::H3DesktopDgpu => AnvilHardwareTier::H3,
+            Self::H4WorkstationCoop => AnvilHardwareTier::H4,
+            Self::H5ExhibitionCinema => AnvilHardwareTier::H5,
+        }
+    }
+
+    /// Derive the 5-tier progressive `.hmc` Chronicle streaming budget for this GPU profile.
+    pub const fn hmc_streaming_budget(self) -> AnvilHmcTierBudget {
+        AnvilHmcTierBudget::for_hardware_tier(self.to_hardware_tier())
+    }
+
     pub const fn default_fidelity_tier(self) -> FidelityTier {
         match self {
             Self::H0WasmWebGl2 => FidelityTier::F1MobileInteractive,
@@ -54,6 +73,11 @@ impl AnvilHwProfile {
             Self::H4WorkstationCoop | Self::H5ExhibitionCinema => 256,
         }
     }
+}
+
+/// Convenience helper mapping any [`AnvilHwProfile`] to its 5-tier `.hmc` Chronicle streaming budget.
+pub const fn hmc_budget_for_gpu_tier(profile: AnvilHwProfile) -> AnvilHmcTierBudget {
+    profile.hmc_streaming_budget()
 }
 
 /// Visual & physical fidelity tier (`F0`..`F5`).
@@ -333,6 +357,11 @@ impl AnvilPipelineOverrides {
         ]
     }
 
+    /// Expose the 5-tier progressive `.hmc` Chronicle streaming budget alongside shader overrides.
+    pub const fn hmc_streaming_budget(self) -> AnvilHmcTierBudget {
+        self.anvil_hw_profile.hmc_streaming_budget()
+    }
+
     /// Format as a complete `etalon::anvil::overrides` WESL/WGSL block.
     pub fn wesl_overrides_block(self) -> impl core::fmt::Display {
         WeslAnvilOverridesDisplay(self)
@@ -368,6 +397,7 @@ impl core::fmt::Display for WeslAnvilOverridesDisplay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anvil_core::HmcStreamingTier;
 
     #[test]
     fn xe_lp_vs_ampere_workgroups() {
@@ -399,6 +429,11 @@ mod tests {
             "H0 mobile WebGL2 must clamp Sink 2 hyperspectral VRAM dumps back to Sink 0"
         );
         assert!(h0.sanctuary_vis_only_gate);
+        assert_eq!(
+            h0.hmc_streaming_budget().min_admitted_tier,
+            HmcStreamingTier::Tier2MidRangeDetail
+        );
+        assert!(!h0.hmc_streaming_budget().admits_tier(HmcStreamingTier::Tier0ReferenceMaster));
 
         let ampere = AnvilPipelineOverrides::from_pci(
             0x10DE,
@@ -410,6 +445,10 @@ mod tests {
         assert!(ampere.enable_kulisch_determinism);
         assert!(ampere.enable_spectral_stokes_emf);
         assert_eq!(ampere.key_value_pairs().len(), 18);
+        assert_eq!(
+            ampere.hmc_streaming_budget().min_admitted_tier,
+            HmcStreamingTier::Tier1HeroNearField
+        );
 
         let colab_a2 = AnvilPipelineOverrides::for_colab_worker(
             ColabWorkerProfile::ProfileA2A100H100Master,
@@ -418,6 +457,10 @@ mod tests {
         );
         assert_eq!(colab_a2.anvil_hw_profile, AnvilHwProfile::H5ExhibitionCinema);
         assert_eq!(colab_a2.fidelity_tier, FidelityTier::F5CinemaReference);
+        assert_eq!(
+            hmc_budget_for_gpu_tier(colab_a2.anvil_hw_profile).min_admitted_tier,
+            HmcStreamingTier::Tier0ReferenceMaster
+        );
         let snippet = format!("{}", colab_a2.wesl_overrides_block());
         assert!(snippet.contains("override ANVIL_HW_PROFILE: u32 = 5u;"));
         assert!(snippet.contains("override SANCTUARY_VIS_ONLY_GATE: bool = true;"));

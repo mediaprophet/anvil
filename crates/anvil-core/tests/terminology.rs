@@ -6,6 +6,8 @@ const IR: &str = include_str!("../src/ir.rs");
 const CAL: &str = include_str!("../src/calibrate.rs");
 const NP: &str = include_str!("../src/node_profile.rs");
 const HP: &str = include_str!("../src/host_probe.rs");
+const HMC: &str = include_str!("../src/hmc_streaming.rs");
+const MAT: &str = include_str!("../src/maturity_gate.rs");
 
 fn forbidden(hay: &str) {
     let lower = hay.to_ascii_lowercase();
@@ -15,8 +17,14 @@ fn forbidden(hay: &str) {
 
 #[test]
 fn core_sources_keep_guardrails() {
-    for src in [LIB, ID, IR, CAL, NP, HP] {
+    for src in [LIB, ID, IR, CAL, NP, HP, HMC, MAT] {
         forbidden(src);
+    }
+    for src in [HMC, MAT] {
+        let lower = src.to_ascii_lowercase();
+        assert!(!lower.contains("payload"), "use non-weaponized 'parcel' terminology");
+        assert!(!lower.contains("3d asset"), "use Characterized Form terminology");
+        assert!(!lower.contains("3d scene"), "use Characterized Place terminology");
     }
     assert!(CAL.contains("0x55"));
     assert!(CAL.contains("0xAA"));

@@ -13,10 +13,12 @@ extern crate std;
 
 pub mod calibrate;
 pub mod crypto_probe;
+pub mod hmc_streaming;
 #[cfg(feature = "std")]
 pub mod host_probe;
 pub mod id_fabric;
 pub mod ir;
+pub mod maturity_gate;
 pub mod node_profile;
 pub mod ontology;
 pub mod q42_wire;
@@ -25,6 +27,11 @@ pub mod simd;
 
 pub use calibrate::{calibrate_cpu_tile, CalibrationSample};
 pub use crypto_probe::{probe_cpu_vendor_stepping, probe_crypto, CryptoIsolationBits};
+pub use hmc_streaming::{
+    filter_range_chunks, select_streaming_tier_for_distance, AnvilHardwareTier, AnvilHmcTierBudget,
+    HmcChunkSliceRequest, HmcStreamingError, HmcStreamingTier, MeronymyScaleBand,
+    HMC_PAGE_ALIGN_4096, QBDL_HEADER_BYTES,
+};
 #[cfg(feature = "std")]
 pub use host_probe::probe_live_profile;
 pub use id_fabric::{
@@ -33,6 +40,10 @@ pub use id_fabric::{
 pub use ir::{
     AnvilDispatchTable, AnvilInstruction, AnvilOpcode, POLICY_DETERMINISTIC_FP, POLICY_SANCTUARY,
     POLICY_ZERO_COPY,
+};
+pub use maturity_gate::{
+    validate_maturity_claim, validate_waveband_range, CommonsMaturityTier, MaturityGateClaim,
+    MaturityGateError, WavebandDomain, WavebandRangeDescriptor, WavebandRangeError,
 };
 pub use ontology::{lookup, seeded_ontology, BASELINE_COUNT};
 pub use node_profile::{
