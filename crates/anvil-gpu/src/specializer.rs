@@ -298,6 +298,7 @@ pub enum TierParityViolation {
     WorkgroupSizeRegression { prev: AnvilHwProfile, next: AnvilHwProfile },
     H6SeamSafetyViolation,
     SanctuaryVisOnlyGateDisabled { profile: AnvilHwProfile },
+    OverrideProfileMismatch { expected: AnvilHwProfile, actual: AnvilHwProfile },
 }
 
 /// Convenience helper mapping any [`AnvilHwProfile`] to its 5-tier `.hmc` Chronicle streaming budget.
@@ -762,6 +763,12 @@ impl AnvilPipelineOverrides {
             });
         }
         for (idx, desc) in tiers.iter().enumerate() {
+            if desc.overrides.anvil_hw_profile != desc.profile {
+                return Err(TierParityViolation::OverrideProfileMismatch {
+                    expected: desc.profile,
+                    actual: desc.overrides.anvil_hw_profile,
+                });
+            }
             if !desc.overrides.sanctuary_vis_only_gate {
                 return Err(TierParityViolation::SanctuaryVisOnlyGateDisabled {
                     profile: desc.profile,

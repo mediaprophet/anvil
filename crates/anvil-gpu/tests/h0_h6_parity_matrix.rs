@@ -159,4 +159,15 @@ fn parity_audit_fails_closed_on_any_tier_regression_or_h6_seam_violation() {
             profile: AnvilHwProfile::H1MobileWebGpu,
         })
     );
+
+    // Mismatched overrides.anvil_hw_profile vs desc.profile fails closed.
+    let mut bad_override_profile = base;
+    bad_override_profile[4].overrides.anvil_hw_profile = AnvilHwProfile::H2DesktopIgpu;
+    assert_eq!(
+        AnvilPipelineOverrides::verify_parity_slice(&bad_override_profile),
+        Err(TierParityViolation::OverrideProfileMismatch {
+            expected: AnvilHwProfile::H4WorkstationCoop,
+            actual: AnvilHwProfile::H2DesktopIgpu,
+        })
+    );
 }

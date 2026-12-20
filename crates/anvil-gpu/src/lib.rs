@@ -13,15 +13,20 @@ pub mod specializer;
 
 pub use adapter_probe::{bind_gpu_into_profile, etalon_bind_gpu, AdapterReport};
 pub use anvil_core::{
-    digests_equal_ct, format_digest_hex, is_zero_digest, parse_digest_hex, parse_display_rig_yaml,
-    schedule_split_frame_tiles, schedule_split_frame_tiles_vec, AnvilHardwareTier,
+    assign_tiles_work_stealing, assign_tiles_work_stealing_vec, digests_equal_ct,
+    format_digest_hex, is_zero_digest, parse_digest_hex, parse_display_rig_yaml,
+    reduce_gpu_to_host, reduce_host_to_coordinator, schedule_split_frame_tiles,
+    schedule_split_frame_tiles_vec, verify_seam_gate_lt_1_lsb, AnvilHardwareTier,
     AnvilHmcTierBudget, BezelCompensation, BurstJobKind, BurstOffloadError, BurstOffloadRequest,
-    BurstOffloadTarget, ClockSyncLadder, ClusterSyncPolicy, CommonsMaturityTier,
-    DerivedCacheReceipt, DisplayFrustumSpec, DisplayProjectionKind, DisplayRigError,
-    DisplayRigTopology, DisplayTransferCurve, GpuAdapterSpec, HmcChunkSliceRequest,
-    HmcStreamingTier, HostNodeSpec, MaturityGateClaim, MultiGpuStrategy, OffAxisFrustum,
-    SplitFrameTileWeight, WarpEdgeBlend, WavebandDomain, WavebandRangeDescriptor,
-    RECOMMENDED_OVERSCAN_MAX, RECOMMENDED_OVERSCAN_MIN,
+    BurstOffloadTarget, ClockSyncLadder, ClusterSyncError, ClusterSyncPolicy,
+    ClusterSyncTelemetry, CommonsMaturityTier, DerivedCacheReceipt, DisplayFrustumSpec,
+    DisplayProjectionKind, DisplayRigError, DisplayRigTopology, DisplayTransferCurve,
+    ExposureHistogramSummary, FrameSyncPacket, GpuAdapterSpec, HeadlessTileAssignment,
+    HmcChunkSliceRequest, HmcStreamingTier, HostNodeSpec, MaturityGateClaim, MultiGpuStrategy,
+    OffAxisFrustum, RigExposureLock, SplitFrameTileWeight, TilePoolWorker, WarpEdgeBlend,
+    WavebandDomain, WavebandRangeDescriptor, FRAME_SYNC_MAGIC, FRAME_SYNC_PACKET_MAX_BYTES,
+    FRAME_SYNC_VERSION, FRAME_SYNC_WIRE_BYTES, RECOMMENDED_OVERSCAN_MAX, RECOMMENDED_OVERSCAN_MIN,
+    SEAM_GATE_MAX_DELTA_LINEAR,
 };
 pub use specializer::{
     hints_for_pci, hmc_budget_for_gpu_tier, AnvilHwProfile, AnvilPipelineOverrides,

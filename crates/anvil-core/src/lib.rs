@@ -15,6 +15,7 @@ extern crate std;
 
 pub mod burst_offload;
 pub mod calibrate;
+pub mod cluster_sync;
 pub mod crypto_probe;
 pub mod display_rig;
 pub mod hmc_streaming;
@@ -36,6 +37,15 @@ pub use burst_offload::{
     BurstOffloadTarget, DerivedCacheReceipt,
 };
 pub use calibrate::{calibrate_cpu_tile, CalibrationSample};
+#[cfg(feature = "alloc")]
+pub use cluster_sync::assign_tiles_work_stealing_vec;
+pub use cluster_sync::{
+    assign_tiles_work_stealing, reduce_gpu_to_host, reduce_host_to_coordinator,
+    verify_seam_gate_lt_1_lsb, ClusterSyncError, ClusterSyncTelemetry, ExposureHistogramSummary,
+    FrameSyncPacket, HeadlessTileAssignment, RigExposureLock, TilePoolWorker, FRAME_SYNC_MAGIC,
+    FRAME_SYNC_PACKET_MAX_BYTES, FRAME_SYNC_VERSION, FRAME_SYNC_WIRE_BYTES,
+    SEAM_GATE_MAX_DELTA_LINEAR,
+};
 pub use crypto_probe::{probe_cpu_vendor_stepping, probe_crypto, CryptoIsolationBits};
 #[cfg(feature = "alloc")]
 pub use display_rig::{
