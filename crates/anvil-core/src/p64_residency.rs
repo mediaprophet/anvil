@@ -67,6 +67,7 @@ pub enum ResidencyError {
     NgramShardMustBeColdNvme, FieldLeafCapExceeded, MicroModelCapExceeded,
     ZeroByteSlot, InvalidLodOffsets,
     BudgetExceeded { tier: P64MemoryTier, required_bytes: u64, available_bytes: u64 },
+    InvalidPhaseTransition { from: P64ResidencyPhase, to: P64ResidencyPhase },
 }
 
 #[repr(C)]
@@ -244,6 +245,9 @@ impl<const MAX_SLOTS: usize> AnvilP64ResidencyScheduler<MAX_SLOTS> {
                 {
                     return Err(ResidencyError::MultipleLargeHostsForbidden);
                 }
+                if kind == P64SlotKind::BehaviouralMicroModel && byte_len > MICRO_MODEL_MAX_BYTES {
+                    return Err(ResidencyError::MicroModelCapExceeded);
+                }
             }
             P64ResidencyPhase::Live10dSimulation => {
                 if kind == P64SlotKind::AuthoringHostLarge && desired_tier == P64MemoryTier::HotDeviceVram {
@@ -283,6 +287,12 @@ impl<const MAX_SLOTS: usize> AnvilP64ResidencyScheduler<MAX_SLOTS> {
 
     /// Atomically evicts `AuthoringHostLarge` slots from Hot VRAM into Warm RAM or Cold NVMe.
     pub fn transition_to_live_simulation(&mut self, retain_warm_ram: bool) -> Result<usize, ResidencyError> {
+        if self.phase != P64ResidencyPhase::AuthoringAndDeepResearch {
+            return Err(ResidencyError::InvalidPhaseTransition {
+                from: self.phase,
+                to: P64ResidencyPhase::Live10dSimulation,
+            });
+        }
         let dest = if retain_warm_ram { P64MemoryTier::WarmHostRamMmap } else { P64MemoryTier::ColdNvmeMmap };
         let large_u8 = P64SlotKind::AuthoringHostLarge.as_u8();
         let hot_u8 = P64MemoryTier::HotDeviceVram.as_u8();
@@ -363,5 +373,20 @@ mod tests {
         assert_eq!(s.mount_slot(3, P64SlotKind::AdapterStack, P64MemoryTier::HotDeviceVram, 12 * MIB, [0; 4]), Ok(P64MemoryTier::HotDeviceVram));
         assert_eq!(s.mount_slot(4, P64SlotKind::BehaviouralMicroModel, P64MemoryTier::HotDeviceVram, 24 * MIB, [0; 4]), Err(ResidencyError::FieldLeafCapExceeded));
         assert!(matches!(s.mount_slot(5, P64SlotKind::CompactFieldHost, P64MemoryTier::HotDeviceVram, 4 * GIB, [0; 4]), Err(ResidencyError::BudgetExceeded { .. })));
+    }
+
+    #[test]
+    fn phase1_enforces_micro_model_cap_and_rejects_invalid_transitions() {
+        let mut p1: AnvilP64ResidencyScheduler<8> = AnvilP64ResidencyScheduler::new(NodeProfile64::empty(), P64ResidencyPhase::AuthoringAndDeepResearch, 64 * GIB, 32 * GIB, 128 * GIB);
+        assert_eq!(p1.mount_slot(1, P64SlotKind::BehaviouralMicroModel, P64MemoryTier::HotDeviceVram, MICRO_MODEL_MAX_BYTES + 1, [0; 4]), Err(ResidencyError::MicroModelCapExceeded));
+        assert_eq!(p1.mount_slot(2, P64SlotKind::BehaviouralMicroModel, P64MemoryTier::ColdNvmeMmap, MICRO_MODEL_MAX_BYTES + 1, [0; 4]), Err(ResidencyError::MicroModelCapExceeded));
+        assert_eq!(p1.mount_slot(3, P64SlotKind::BehaviouralMicroModel, P64MemoryTier::HotDeviceVram, MICRO_MODEL_MAX_BYTES, [0; 4]), Ok(P64MemoryTier::HotDeviceVram));
+        assert_eq!(p1.transition_to_live_simulation(true), Ok(0));
+        assert_eq!(p1.transition_to_live_simulation(false), Err(ResidencyError::InvalidPhaseTransition { from: P64ResidencyPhase::Live10dSimulation, to: P64ResidencyPhase::Live10dSimulation }));
+
+        let mut p3: AnvilP64ResidencyScheduler<8> = AnvilP64ResidencyScheduler::for_field_mobile(NodeProfile64::empty(), FIELD_PHASE_DEFAULT_UNIFIED_BUDGET_BYTES, 32 * GIB);
+        assert_eq!(p3.transition_to_live_simulation(true), Err(ResidencyError::InvalidPhaseTransition { from: P64ResidencyPhase::FieldCaptureAndMobile, to: P64ResidencyPhase::Live10dSimulation }));
+        assert_eq!(p3.transition_to_live_simulation(false), Err(ResidencyError::InvalidPhaseTransition { from: P64ResidencyPhase::FieldCaptureAndMobile, to: P64ResidencyPhase::Live10dSimulation }));
+        assert_eq!(p3.phase(), P64ResidencyPhase::FieldCaptureAndMobile);
     }
 }
