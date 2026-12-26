@@ -20,6 +20,7 @@ pub mod id_fabric;
 pub mod ir;
 pub mod node_profile;
 pub mod ontology;
+pub mod p64_residency;
 pub mod power;
 pub mod q42_wire;
 pub mod register;
@@ -45,6 +46,14 @@ pub use node_profile::{
     AdvertisingDeny, NodeProfile64, NodeProfileError, NODE_PROFILE_BYTES, NODE_PROFILE_MAGIC,
     NODE_PROFILE_VERSION, PROFILE_HAS_GPU_UUID, PROFILE_HAS_IOMMU, PROFILE_HAS_VTX,
     PROFILE_PCI_IS_GPU, PROFILE_SANCTUARY_HW_READY,
+};
+pub use p64_residency::{
+    lod_offsets_valid, plan_matryoshka_prefetch, AnvilP64ResidencyScheduler, HostResidencySlot,
+    MatryoshkaPrefetchPlan, P64MemoryTier, P64ResidencyPhase, P64SlotKind, ResidencyError,
+    FIELD_LEAF_MAX_BYTES, FIELD_PHASE_DEFAULT_UNIFIED_BUDGET_BYTES,
+    FIELD_PHASE_MAX_UNIFIED_BUDGET_BYTES, GIB, LOD0_THRESHOLD_MM, LOD1_THRESHOLD_MM,
+    LOD2_THRESHOLD_MM, MATRYOSHKA_LOOKAHEAD_MS, MIB, MICRO_MODEL_MAX_BYTES, SLOT_FLAG_ACTIVE,
+    SLOT_FLAG_WARM_RETAINABLE,
 };
 pub use power::{
     AnvilPowerTelemetry, DeterministicInstructionEstimator, EnergySourceClass,
