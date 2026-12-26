@@ -148,16 +148,42 @@ impl AnvilHwProfile {
         Self::H0
     }
 
-    /// Derives [`AnvilHwProfile`] from a persisted 64-byte [`NodeProfile64`].
+    /// Derives [`AnvilHwProfile`] conservatively from a persisted 64-byte [`NodeProfile64`].
+    ///
+    /// Note: `NodeProfile64` v1 carries neither an explicit iGPU-vs-dGPU flag nor dedicated VRAM
+    /// size. `PROFILE_HAS_GPU_UUID` indicates only that a driver/Vulkan `deviceUUID` is bound
+    /// (true for integrated and discrete GPUs alike), and `PROFILE_PCI_IS_GPU` indicates only a
+    /// display PCI pair. Consequently this method treats `PROFILE_PCI_IS_GPU` as at most `has_igpu`
+    /// and never infers `has_dgpu` from `PROFILE_HAS_GPU_UUID` alone (`CAP_HW_RAY_TRACING` still
+    /// promotes to `H5`). Callers with probed adapter topology and dedicated VRAM size should use
+    /// [`Self::from_node_profile_with_gpu`].
     pub const fn from_node_profile(profile: NodeProfile64) -> Self {
+        let has_igpu = profile.has_flag(crate::node_profile::PROFILE_PCI_IS_GPU);
+        Self::from_node_profile_with_gpu(profile, has_igpu, false, 0)
+    }
+
+    /// Derives [`AnvilHwProfile`] from a persisted [`NodeProfile64`] plus explicit adapter
+    /// topology (`has_igpu`, `has_dgpu`) and dedicated VRAM capacity (`dedicated_vram_bytes`).
+    ///
+    /// A `has_dgpu` claim requires at least `MIN_DGPU_DEDICATED_VRAM_BYTES` (`512 MiB`) of
+    /// dedicated VRAM before promoting to `H5`; otherwise it degrades conservatively to `has_igpu`
+    /// when a GPU is present.
+    pub const fn from_node_profile_with_gpu(
+        profile: NodeProfile64,
+        has_igpu: bool,
+        has_dgpu: bool,
+        dedicated_vram_bytes: u64,
+    ) -> Self {
+        const MIN_DGPU_DEDICATED_VRAM_BYTES: u64 = 512 * 1024 * 1024;
         let caps = CapabilityRegister {
             compute: profile.compute,
             crypto: profile.crypto,
             entropy: profile.entropy,
             isolation: profile.isolation,
         };
-        let pci_is_gpu = profile.has_flag(crate::node_profile::PROFILE_PCI_IS_GPU);
-        Self::from_capabilities(caps, pci_is_gpu, pci_is_gpu && profile.has_flag(crate::node_profile::PROFILE_HAS_GPU_UUID))
+        let verified_dgpu = has_dgpu && dedicated_vram_bytes >= MIN_DGPU_DEDICATED_VRAM_BYTES;
+        let effective_igpu = has_igpu || (has_dgpu && !verified_dgpu);
+        Self::from_capabilities(caps, effective_igpu, verified_dgpu)
     }
 
     /// Probes the local host in `#![no_std]` mode and returns its hardware profile.
@@ -170,6 +196,7 @@ impl AnvilHwProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node_profile::{PROFILE_HAS_GPU_UUID, PROFILE_HAS_IOMMU, PROFILE_PCI_IS_GPU};
     use crate::register::ISO_VTD_IOMMU;
 
     #[test]
@@ -205,5 +232,29 @@ mod tests {
 
         caps.isolation = ISO_VTD_IOMMU;
         assert_eq!(AnvilHwProfile::from_capabilities(caps, false, true), AnvilHwProfile::H5);
+    }
+
+    #[test]
+    fn node_profile_does_not_conflate_uuid_with_discrete_gpu() {
+        let mut p = NodeProfile64::empty();
+        p.compute = CAP_AVX2 | CAP_WGSL_DP4A;
+        p.isolation = ISO_VTD_IOMMU;
+        p.flags = PROFILE_PCI_IS_GPU | PROFILE_HAS_GPU_UUID | PROFILE_HAS_IOMMU;
+
+        // UUID bound on an iGPU must stay H4, never falsely promoted to H5.
+        assert_eq!(AnvilHwProfile::from_node_profile(p), AnvilHwProfile::H4);
+        // Claiming dGPU without dedicated VRAM degrades conservatively to H4.
+        assert_eq!(
+            AnvilHwProfile::from_node_profile_with_gpu(p, false, true, 0),
+            AnvilHwProfile::H4
+        );
+        // Explicit dGPU with >= 512 MiB dedicated VRAM and IOMMU classifies as H5.
+        assert_eq!(
+            AnvilHwProfile::from_node_profile_with_gpu(p, false, true, 8 * 1024 * 1024 * 1024),
+            AnvilHwProfile::H5
+        );
+        // Hardware ray tracing bit directly promotes to H5.
+        p.compute |= CAP_HW_RAY_TRACING;
+        assert_eq!(AnvilHwProfile::from_node_profile(p), AnvilHwProfile::H5);
     }
 }

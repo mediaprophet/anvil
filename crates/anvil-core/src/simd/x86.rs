@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Timothy Charles Holborn. Licensed under CC BY-NC-ND 4.0 during active development, transitioning to finite-recoupment commercial licensing (https://github.com/mediaprophet/license — free for natural persons; preserving moral and material interests under UDHR Art. 27(2) and ICESCR Art. 15(1)(c)).
+
 //! x86_64 AVX2 / AVX-VNNI backends for Etalon CPU-fallback tiles.
 
 use core::arch::x86_64::{
@@ -9,7 +11,11 @@ use core::arch::x86_64::{
 /// CPUID Leaf 7, Subleaf 0, EBX bit 5.
 #[allow(unused_unsafe)]
 pub fn detect_avx2() -> bool {
-    #[allow(unused_unsafe)]
+    // SAFETY: CPUID leaf 0 is supported on all x86_64 processors.
+    if unsafe { __cpuid_count(0, 0) }.eax < 7 {
+        return false;
+    }
+    // SAFETY: `max_leaf >= 7` guarantees CPUID leaf 7 subleaf 0 exists.
     let leaf = unsafe { __cpuid_count(7, 0) };
     (leaf.ebx & (1 << 5)) != 0
 }
@@ -19,11 +25,15 @@ pub fn detect_avx2() -> bool {
 /// the capability register. Host tiles lower through AVX2 `maddubs`.
 #[allow(unused_unsafe)]
 pub fn detect_avx_vnni() -> bool {
-    #[allow(unused_unsafe)]
+    // SAFETY: CPUID leaf 0 is supported on all x86_64 processors.
+    if unsafe { __cpuid_count(0, 0) }.eax < 7 {
+        return false;
+    }
+    // SAFETY: `max_leaf >= 7` guarantees CPUID leaf 7 subleaf 0 exists.
     let leaf7_0 = unsafe { __cpuid_count(7, 0) };
     let has_avx2 = (leaf7_0.ebx & (1 << 5)) != 0;
     if has_avx2 && leaf7_0.eax >= 1 {
-        #[allow(unused_unsafe)]
+        // SAFETY: `leaf7_0.eax >= 1` guarantees CPUID leaf 7 subleaf 1 exists.
         let leaf7_1 = unsafe { __cpuid_count(7, 1) };
         return (leaf7_1.eax & (1 << 4)) != 0;
     }
@@ -32,6 +42,7 @@ pub fn detect_avx_vnni() -> bool {
 
 #[target_feature(enable = "avx2")]
 pub unsafe fn dot_u8_i8_avx2(u8_ptr: *const u8, i8_ptr: *const i8, blocks_32b: usize) -> i32 {
+    // SAFETY: Caller verified AVX2 support and valid readable spans of `blocks_32b * 32` bytes.
     unsafe {
         let mut acc = _mm256_setzero_si256();
         let ones = _mm256_set1_epi16(1);
@@ -48,10 +59,9 @@ pub unsafe fn dot_u8_i8_avx2(u8_ptr: *const u8, i8_ptr: *const i8, blocks_32b: u
     }
 }
 
-
-
 #[inline(always)]
 unsafe fn horizontal_sum_i32x8(acc: __m256i) -> i32 {
+    // SAFETY: Invoked only from `dot_u8_i8_avx2` where AVX2 is enabled.
     unsafe {
         let sum128 = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
         let sum64 = _mm_add_epi32(sum128, _mm_srli_si128(sum128, 8));

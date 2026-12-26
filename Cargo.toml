@@ -15,7 +15,6 @@ rust-version = "1.85"
 authors = ["Timothy Charles Holborn <timothy.holborn@gmail.com>"]
 license = "CC-BY-NC-ND-4.0"
 repository = "https://github.com/mediaprophet/anvil"
-publish = false
 
 [workspace.dependencies]
 anvil-core = { path = "crates/anvil-core", default-features = false }

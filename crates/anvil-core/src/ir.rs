@@ -1,7 +1,11 @@
+// Copyright (c) 2026 Timothy Charles Holborn. Licensed under CC BY-NC-ND 4.0 during active development, transitioning to finite-recoupment commercial licensing (https://github.com/mediaprophet/license — free for natural persons; preserving moral and material interests under UDHR Art. 27(2) and ICESCR Art. 15(1)(c)).
+
 //! 48-byte `AnvilInstruction` matching nquin size and alignment.
 //!
 //! CPU nquin sieves stay in QualiaDB. These opcodes are the Etalon-facing
 //! tile vocabulary (GPU/NPU/calibrator), plus shared vault crypto tags.
+
+use core::mem::{align_of, offset_of, size_of};
 
 /// Bit 0: Sanctuary Mode required for this tile.
 pub const POLICY_SANCTUARY: u16 = 1 << 0;
@@ -95,8 +99,17 @@ impl AnvilDispatchTable {
     }
 }
 
-const _: () = assert!(core::mem::size_of::<AnvilInstruction>() == 48);
-const _: () = assert!(core::mem::align_of::<AnvilInstruction>() == 16);
+const _: () = {
+    assert!(size_of::<AnvilInstruction>() == 48);
+    assert!(align_of::<AnvilInstruction>() == 16);
+    assert!(offset_of!(AnvilInstruction, opcode) == 0);
+    assert!(offset_of!(AnvilInstruction, policy_flags) == 2);
+    assert!(offset_of!(AnvilInstruction, element_count) == 4);
+    assert!(offset_of!(AnvilInstruction, src_a_offset) == 8);
+    assert!(offset_of!(AnvilInstruction, src_b_offset) == 16);
+    assert!(offset_of!(AnvilInstruction, dst_offset) == 24);
+    assert!(offset_of!(AnvilInstruction, inline_params) == 32);
+};
 
 #[cfg(test)]
 mod tests {
@@ -104,7 +117,7 @@ mod tests {
 
     #[test]
     fn instruction_is_nquin_sized() {
-        assert_eq!(core::mem::size_of::<AnvilInstruction>(), 48);
+        assert_eq!(size_of::<AnvilInstruction>(), 48);
         assert!(AnvilOpcode::from_u16(0x0202) == Some(AnvilOpcode::OpRayMarchStepField));
         assert!(AnvilOpcode::from_u16(0x00FF).is_none());
     }
