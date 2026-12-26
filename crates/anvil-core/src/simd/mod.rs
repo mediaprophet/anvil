@@ -3,10 +3,14 @@
 //! QualiaDB owns nquin sieve execution. These kernels fill GPU/calibrator
 //! fallback slots; they are not the QualiaDB CPU graph path.
 
+pub mod m31;
 pub mod scalar;
 #[cfg(target_arch = "x86_64")]
 pub mod x86;
 
+pub use m31::{
+    add_m31, dot_m31, dot_m31_scalar, mul_m31, reduce_m31_u32, reduce_m31_u64, sub_m31, M31,
+};
 pub use scalar::ScalarEngine;
 
 /// Vector engine monomorphized at compile time. Inner loops have no dyn dispatch.

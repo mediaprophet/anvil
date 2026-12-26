@@ -16,6 +16,7 @@ pub enum AnvilOpcode {
     OpDot4I8PackedTile = 0x0101,
     OpMatVecQ4KBlock = 0x0102,
     OpNquinSieveSetMatch = 0x0103,
+    VecDotI32M31 = 0x0104,
     OpManifold10DProject = 0x0201,
     OpRayMarchStepField = 0x0202,
     OpAesGcmSealBlock = 0x0301,
@@ -29,6 +30,7 @@ impl AnvilOpcode {
             0x0101 => Some(Self::OpDot4I8PackedTile),
             0x0102 => Some(Self::OpMatVecQ4KBlock),
             0x0103 => Some(Self::OpNquinSieveSetMatch),
+            0x0104 => Some(Self::VecDotI32M31),
             0x0201 => Some(Self::OpManifold10DProject),
             0x0202 => Some(Self::OpRayMarchStepField),
             0x0301 => Some(Self::OpAesGcmSealBlock),
@@ -105,5 +107,14 @@ mod tests {
         assert_eq!(core::mem::size_of::<AnvilInstruction>(), 48);
         assert!(AnvilOpcode::from_u16(0x0202) == Some(AnvilOpcode::OpRayMarchStepField));
         assert!(AnvilOpcode::from_u16(0x00FF).is_none());
+    }
+
+    #[test]
+    fn vec_dot_i32_m31_opcode_round_trip() {
+        assert_eq!(
+            AnvilOpcode::from_u16(0x0104),
+            Some(AnvilOpcode::VecDotI32M31)
+        );
+        assert_eq!(AnvilOpcode::VecDotI32M31.as_u16(), 0x0104);
     }
 }

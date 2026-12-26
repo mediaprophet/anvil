@@ -15,10 +15,12 @@ pub mod calibrate;
 pub mod crypto_probe;
 #[cfg(feature = "std")]
 pub mod host_probe;
+pub mod hw_profile;
 pub mod id_fabric;
 pub mod ir;
 pub mod node_profile;
 pub mod ontology;
+pub mod power;
 pub mod q42_wire;
 pub mod register;
 pub mod simd;
@@ -27,6 +29,10 @@ pub use calibrate::{calibrate_cpu_tile, CalibrationSample};
 pub use crypto_probe::{probe_cpu_vendor_stepping, probe_crypto, CryptoIsolationBits};
 #[cfg(feature = "std")]
 pub use host_probe::probe_live_profile;
+pub use hw_profile::{
+    AnvilHwProfile, MAX_POUW_WORKING_SET_BYTES, MAX_VERIFY_MICROSECONDS, STEP_CAP_COMPACT,
+    STEP_CAP_EXTENDED, STEP_CAP_STANDARD,
+};
 pub use id_fabric::{
     verify_sanctuary_policy, AnvilContext, AttestationTier, IdentifierRecord, SanctuaryPolicy,
 };
@@ -40,6 +46,12 @@ pub use node_profile::{
     NODE_PROFILE_VERSION, PROFILE_HAS_GPU_UUID, PROFILE_HAS_IOMMU, PROFILE_HAS_VTX,
     PROFILE_PCI_IS_GPU, PROFILE_SANCTUARY_HW_READY,
 };
+pub use power::{
+    AnvilPowerTelemetry, DeterministicInstructionEstimator, EnergySourceClass,
+    PowerSchedulerMode, PowerTelemetrySample, PowerTelemetrySource,
+    BATTERY_CONSERVATION_THRESHOLD_BPS, MAX_GUILD_CONSENSUS_CAP_BPS, TELEMETRY_FLAG_ON_BATTERY,
+    TELEMETRY_FLAG_SOLAR_SURPLUS, TELEMETRY_FLAG_THERMAL_65C_DEMAND,
+};
 pub use q42_wire::{
     fnv1a64, write_superblock, AnvilNquin, Q42Header, Q42ParseError, Q42_FLAG_MACHINE_STATE,
     Q42_FLAG_ONTOLOGY, Q42_FLAG_SANCTUARY, Q42_HEADER_BYTES, Q42_MAGIC, Q42_SCHEMA_VERSION,
@@ -51,4 +63,7 @@ pub use register::{
     DOMAIN_ID_FABRIC, DOMAIN_ISOLATION, DOMAIN_MEMORY, ISO_ARM_PAC_MTE, ISO_ARM_SMMU, ISO_INTEL_CET,
     ISO_VTD_IOMMU, ISO_VTX_EPT,
 };
-pub use simd::{execute_dot_u8_i8_host, execute_dot_u8_i8_tile, AnvilVectorEngine, ScalarEngine};
+pub use simd::{
+    add_m31, dot_m31, dot_m31_scalar, execute_dot_u8_i8_host, execute_dot_u8_i8_tile, mul_m31,
+    reduce_m31_u32, reduce_m31_u64, sub_m31, AnvilVectorEngine, ScalarEngine, M31,
+};
